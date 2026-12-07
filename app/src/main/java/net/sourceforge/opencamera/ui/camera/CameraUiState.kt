@@ -32,6 +32,11 @@ enum class AspectRatioOption(val label: String) {
 @Immutable
 data class CameraUiState(
     val cameraReady: Boolean = false,
+    val isDemoMode: Boolean = false,
+    val demoExposureEv: Float = 0f,
+    val demoZoom: Float = 1f,
+    val demoKelvin: Int = 5500,
+    val demoFlashPulse: Int = 0,
     val selectedMode: CameraMode = CameraMode.PHOTO,
     val activeProParameter: ProParameter = ProParameter.ISO,
     val isQuickSettingsOpen: Boolean = false,

@@ -2764,11 +2764,13 @@ public class MyApplicationInterface extends BasicApplicationInterface {
     public void onFailedStartPreview() {
         main_activity.getPreview().showToast(null, R.string.failed_to_start_camera_preview);
         main_activity.enablePausePreviewOnBackPressedCallback(false); // reenable standard back button behaviour (in case preview was paused due to option to pause preview after taking a photo)
+        main_activity.onCameraOpenError();
     }
 
     @Override
     public void onCameraError() {
         main_activity.getPreview().showToast(null, R.string.camera_error);
+        main_activity.onCameraOpenError();
     }
 
     @Override

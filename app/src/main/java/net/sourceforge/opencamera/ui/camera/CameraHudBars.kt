@@ -180,6 +180,7 @@ internal fun LiveTelemetryBar(state: CameraUiState) {
     val shutterDisplay = state.liveExposureTimeNs ?: if (state.isManualIso) state.manualExposureTimeNs else null
     val hasBadges = isoDisplay != null ||
         shutterDisplay != null ||
+        state.isDemoMode ||
         state.timerPrefSeconds > 0L ||
         (state.supportsHdr && state.isHdrEnabled) ||
         (state.supportsRaw && state.rawMode != RawCaptureMode.OFF)
@@ -196,6 +197,13 @@ internal fun LiveTelemetryBar(state: CameraUiState) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (state.isDemoMode) {
+                Text(
+                    text = "DEMO",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
             if (isoDisplay != null) {
                 Text(
                     text = "ISO $isoDisplay",
@@ -283,9 +291,9 @@ internal fun ZoomCapsule(
     onZoomRatioStep: (Float) -> Unit,
 ) {
     val quickSteps = buildList {
+        if (state.minZoomRatio <= 0.65f || state.isDemoMode) add(0.6f)
         add(1.0f)
         if (state.maxZoomRatio >= 2.0f) add(2.0f)
-        if (state.maxZoomRatio >= 4.0f) add(4.0f)
     }
 
     Column(
@@ -308,48 +316,52 @@ internal fun ZoomCapsule(
                     Slider(
                         value = state.zoomIndex.toFloat(),
                         onValueChange = { onZoomIndexChange(it.roundToInt()) },
-                        valueRange = 0f..state.maxZoomIndex.toFloat(),
+                        valueRange = 0f..state.maxZoomIndex.coerceAtLeast(1).toFloat(),
                         modifier = Modifier.weight(1f),
                     )
-                    quickSteps.forEach { target ->
-                        val selected = kotlin.math.abs(state.zoomRatio - target) < 0.15f
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onZoomRatioStep(target) },
-                            label = {
-                                Text(
-                                    text = String.format(Locale.US, "%.0fx", target),
-                                    style = MaterialTheme.typography.labelSmall.tabular(),
-                                )
-                            },
-                        )
-                    }
                 }
             }
         }
 
         Surface(
-            onClick = onToggleExpanded,
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ZoomIn,
-                    contentDescription = "Zoom",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = String.format(Locale.US, "%.1fx", state.zoomRatio),
-                    style = MaterialTheme.typography.labelLarge.tabular(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                quickSteps.forEach { target ->
+                    val selected = kotlin.math.abs(state.zoomRatio - target) < 0.18f
+                    val labelText = if (target < 1.0f) {
+                        String.format(Locale.US, "%.1fx", target)
+                    } else {
+                        String.format(Locale.US, "%.0fx", target)
+                    }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onZoomRatioStep(target) },
+                        label = {
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                            )
+                        },
+                    )
+                }
+                IconToggleButton(
+                    checked = state.isZoomExpanded,
+                    onCheckedChange = { onToggleExpanded() },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ZoomIn,
+                        contentDescription = "Deslizador de zoom",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }

@@ -5513,6 +5513,14 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         }
     }
 
+    public void onCameraOpenError() {
+        runOnUiThread(() -> {
+            if( cameraUiBridge != null ) {
+                cameraUiBridge.enableDemoMode();
+            }
+        });
+    }
+
     /** For Camera2 only. Sets whether the zoom ratios should be sticky or not (see documentation of
      *  CameraController2.setZoomSticky), and updates the zoom seekbar.
      */

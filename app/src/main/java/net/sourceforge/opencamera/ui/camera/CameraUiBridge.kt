@@ -1,6 +1,9 @@
 package net.sourceforge.opencamera.ui.camera
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.preference.PreferenceManager
 import androidx.compose.ui.graphics.asImageBitmap
@@ -11,18 +14,20 @@ import kotlinx.coroutines.flow.update
 import net.sourceforge.opencamera.MainActivity
 import net.sourceforge.opencamera.MyApplicationInterface
 import net.sourceforge.opencamera.PreferenceKeys
+import net.sourceforge.opencamera.R
 import net.sourceforge.opencamera.cameracontroller.CameraController
 import net.sourceforge.opencamera.preview.ApplicationInterface
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Puente desacoplado entre el motor nativo de Open Camera (MainActivity / Preview / CameraController2)
- * y la capa de interfaz Material Design 3 en Jetpack Compose.
+ * y la capa de interfaz Material Design 3 en Jetpack Compose, incluyendo Modo Demo para Waydroid/emuladores.
  */
 class CameraUiBridge(
     private val activity: MainActivity,
@@ -31,11 +36,25 @@ class CameraUiBridge(
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private var lastTelemetryUptimeMs: Long = 0L
+    private var demoTimerStartMs: Long = 0L
+    private val demoHandler = Handler(Looper.getMainLooper())
+    private var demoTimerRunnable: Runnable? = null
 
     fun syncFromCamera() {
-        val preview = activity.getPreview() ?: return
-        val appInterface = activity.getApplicationInterface() ?: return
-        val controller = preview.getCameraController()
+        val preview = activity.getPreview()
+        val appInterface = activity.getApplicationInterface()
+        val controller = preview?.getCameraController()
+        val numCameras = preview?.getCameraControllerManager()?.getNumberOfCameras() ?: 0
+
+        if (preview != null && (preview.openCameraFailed() || numCameras == 0) && controller == null) {
+            enableDemoMode()
+            return
+        }
+        if (_uiState.value.isDemoMode && controller == null) {
+            return
+        }
+        if (preview == null || appInterface == null) return
+
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
 
         val isVideo = preview.isVideo()
@@ -45,7 +64,6 @@ class CameraUiBridge(
             else -> CameraMode.PHOTO
         }
 
-        val numCameras = preview.getCameraControllerManager()?.getNumberOfCameras() ?: 0
         val isFront = controller?.getFacing() == CameraController.Facing.FACING_FRONT
 
         val rawPref = appInterface.getRawPref()
@@ -108,6 +126,7 @@ class CameraUiBridge(
         _uiState.update { state ->
             state.copy(
                 cameraReady = controller != null,
+                isDemoMode = if (controller != null) false else state.isDemoMode,
                 selectedMode = currentMode,
                 hasMultipleCameras = numCameras > 1,
                 isFrontCamera = isFront,
@@ -171,9 +190,52 @@ class CameraUiBridge(
     }
 
     /**
-     * Actualizacion ligera llamada desde el bucle de DrawPreview (~10 Hz) para telemetria en vivo,
-     * contador de grabacion y cuenta regresiva sin sobrecargar el hilo principal.
+     * Activa el visor simulado con todas las capacidades M3 habilitadas para Waydroid / emuladores.
      */
+    fun enableDemoMode() {
+        _uiState.update { state ->
+            if (state.isDemoMode && state.cameraReady) return@update state
+            state.copy(
+                cameraReady = true,
+                isDemoMode = true,
+                hasMultipleCameras = true,
+                supportsFlash = true,
+                supportedFlashValues = listOf("flash_off", "flash_auto", "flash_on", "flash_torch"),
+                supportsRaw = true,
+                supportsHdr = true,
+                supportsZoom = true,
+                zoomIndex = 10,
+                maxZoomIndex = 85,
+                zoomRatio = state.demoZoom,
+                minZoomRatio = 0.6f,
+                maxZoomRatio = 4.0f,
+                liveIso = if (state.isManualIso) state.manualIso else 200,
+                liveExposureTimeNs = if (state.isManualIso) state.manualExposureTimeNs else 16_666_667L,
+                supportsIsoRange = true,
+                minIso = 50,
+                maxIso = 6400,
+                manualIso = state.manualIso.coerceIn(50, 6400),
+                supportsExposureTime = true,
+                minExposureTimeNs = 125_000L, // 1/8000s
+                maxExposureTimeNs = 1_000_000_000L, // 1.0s
+                manualExposureTimeNs = state.manualExposureTimeNs.coerceIn(125_000L, 1_000_000_000L),
+                supportsManualFocus = true,
+                minFocusDistance = 10.0f,
+                supportsExposureComp = true,
+                minExposureComp = -6,
+                maxExposureComp = 6,
+                exposureStep = 0.33f,
+                supportsManualWb = true,
+                minWbTemp = 2000,
+                maxWbTemp = 10000,
+                wbTemperature = state.demoKelvin.coerceIn(2000, 10000),
+                supportsHistogram = true,
+                supportsFocusPeaking = true,
+                supportsAutoLevel = true,
+            )
+        }
+    }
+
     fun onPreviewFrameTelemetry() {
         val now = SystemClock.uptimeMillis()
         if (now - lastTelemetryUptimeMs < 100L) return
@@ -181,6 +243,18 @@ class CameraUiBridge(
 
         val preview = activity.getPreview() ?: return
         val controller = preview.getCameraController()
+        val numCameras = preview.getCameraControllerManager()?.getNumberOfCameras() ?: 0
+
+        if (controller == null && (preview.openCameraFailed() || numCameras == 0)) {
+            if (!_uiState.value.isDemoMode) {
+                enableDemoMode()
+            }
+            return
+        }
+        if (_uiState.value.isDemoMode && controller == null) {
+            return
+        }
+
         val isTimer = preview.isOnTimer()
         val isRec = preview.isVideoRecording()
         val isRecPaused = preview.isVideoRecordingPaused()
@@ -241,16 +315,103 @@ class CameraUiBridge(
     }
 
     fun onShutterClick() {
+        val state = _uiState.value
+        if (state.isDemoMode) {
+            if (state.selectedMode == CameraMode.VIDEO) {
+                toggleDemoRecording()
+            } else {
+                triggerDemoCapture()
+            }
+            return
+        }
         activity.clickedTakePhoto(null)
         syncFromCamera()
     }
 
+    private fun triggerDemoCapture() {
+        val timerSec = _uiState.value.timerPrefSeconds
+        if (timerSec > 0L && !_uiState.value.isTimerActive) {
+            startDemoCountdown(timerSec)
+            return
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+        val demoBmp = BitmapFactory.decodeResource(activity.resources, R.drawable.demo_camera_feed, opts)
+        val thumb = demoBmp?.asImageBitmap()
+        _uiState.update {
+            it.copy(
+                demoFlashPulse = it.demoFlashPulse + 1,
+                galleryThumbnail = thumb ?: it.galleryThumbnail,
+            )
+        }
+    }
+
+    private fun startDemoCountdown(seconds: Long) {
+        demoTimerRunnable?.let { demoHandler.removeCallbacks(it) }
+        _uiState.update { it.copy(isTimerActive = true, timerRemainingSeconds = seconds) }
+        val runnable = object : Runnable {
+            override fun run() {
+                val rem = _uiState.value.timerRemainingSeconds - 1L
+                if (rem <= 0L) {
+                    _uiState.update { it.copy(isTimerActive = false, timerRemainingSeconds = 0L) }
+                    triggerDemoCapture()
+                } else {
+                    _uiState.update { it.copy(timerRemainingSeconds = rem) }
+                    demoHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        demoTimerRunnable = runnable
+        demoHandler.postDelayed(runnable, 1000L)
+    }
+
+    private fun toggleDemoRecording() {
+        val currentlyRecording = _uiState.value.isRecording
+        demoTimerRunnable?.let { demoHandler.removeCallbacks(it) }
+        if (currentlyRecording) {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val thumb = BitmapFactory.decodeResource(activity.resources, R.drawable.demo_camera_feed, opts)?.asImageBitmap()
+            _uiState.update {
+                it.copy(
+                    isRecording = false,
+                    isRecordingPaused = false,
+                    recordingDurationMs = 0L,
+                    galleryThumbnail = thumb ?: it.galleryThumbnail,
+                )
+            }
+        } else {
+            demoTimerStartMs = SystemClock.uptimeMillis()
+            _uiState.update {
+                it.copy(isRecording = true, isRecordingPaused = false, recordingDurationMs = 0L)
+            }
+            val runnable = object : Runnable {
+                override fun run() {
+                    if (!_uiState.value.isRecording) return
+                    if (!_uiState.value.isRecordingPaused) {
+                        val elapsed = SystemClock.uptimeMillis() - demoTimerStartMs
+                        _uiState.update { it.copy(recordingDurationMs = elapsed) }
+                    }
+                    demoHandler.postDelayed(this, 250L)
+                }
+            }
+            demoTimerRunnable = runnable
+            demoHandler.postDelayed(runnable, 250L)
+        }
+    }
+
     fun onPauseVideoClick() {
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { it.copy(isRecordingPaused = !it.isRecordingPaused) }
+            return
+        }
         activity.clickedPauseVideo(null)
         syncFromCamera()
     }
 
     fun onSwitchCamera() {
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { it.copy(isFrontCamera = !it.isFrontCamera) }
+            return
+        }
         activity.clickedSwitchCamera(null)
     }
 
@@ -263,6 +424,16 @@ class CameraUiBridge(
     }
 
     fun onCycleFlash() {
+        if (_uiState.value.isDemoMode) {
+            val next = when (_uiState.value.currentFlashValue) {
+                "flash_off" -> "flash_auto"
+                "flash_auto" -> "flash_on"
+                "flash_on" -> "flash_torch"
+                else -> "flash_off"
+            }
+            _uiState.update { it.copy(currentFlashValue = next) }
+            return
+        }
         activity.clickedCycleFlash(null)
         syncFromCamera()
     }
@@ -279,12 +450,25 @@ class CameraUiBridge(
     }
 
     fun onCycleRaw() {
+        if (_uiState.value.isDemoMode) {
+            val next = when (_uiState.value.rawMode) {
+                RawCaptureMode.OFF -> RawCaptureMode.JPEG_AND_DNG
+                RawCaptureMode.JPEG_AND_DNG -> RawCaptureMode.DNG_ONLY
+                RawCaptureMode.DNG_ONLY -> RawCaptureMode.OFF
+            }
+            _uiState.update { it.copy(rawMode = next) }
+            return
+        }
         activity.clickedCycleRaw(null)
         syncFromCamera()
     }
 
     fun onToggleHdr() {
         if (!_uiState.value.supportsHdr) return
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { it.copy(isHdrEnabled = !it.isHdrEnabled) }
+            return
+        }
         val enable = !_uiState.value.isHdrEnabled
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val value = if (enable) "preference_photo_mode_hdr" else "preference_photo_mode_std"
@@ -294,6 +478,11 @@ class CameraUiBridge(
     }
 
     fun onSelectMode(mode: CameraMode) {
+        if (_uiState.value.isDemoMode) {
+            if (_uiState.value.isRecording) return
+            _uiState.update { it.copy(selectedMode = mode) }
+            return
+        }
         val preview = activity.getPreview() ?: return
         val currentlyVideo = preview.isVideo()
         if (preview.isVideoRecording()) return
@@ -334,6 +523,16 @@ class CameraUiBridge(
     }
 
     fun onZoomIndexChange(newIndex: Int) {
+        if (_uiState.value.isDemoMode) {
+            val maxIdx = _uiState.value.maxZoomIndex.coerceAtLeast(1)
+            val clamped = newIndex.coerceIn(0, maxIdx)
+            val frac = clamped.toFloat() / maxIdx.toFloat()
+            val ratio = (0.6f + frac * (4.0f - 0.6f)).coerceIn(0.6f, 4.0f)
+            _uiState.update {
+                it.copy(zoomIndex = clamped, zoomRatio = ratio, demoZoom = ratio)
+            }
+            return
+        }
         val preview = activity.getPreview() ?: return
         if (!preview.supportsZoom() || preview.getCameraController() == null) return
         val clamped = newIndex.coerceIn(0, preview.getMaxZoom().coerceAtLeast(0))
@@ -347,6 +546,10 @@ class CameraUiBridge(
     }
 
     fun onZoomRatioStep(targetRatio: Float) {
+        if (_uiState.value.isDemoMode) {
+            onDemoPinchZoom(targetRatio)
+            return
+        }
         val preview = activity.getPreview() ?: return
         if (!preview.supportsZoom() || preview.getCameraController() == null) return
         val maxIdx = preview.getMaxZoom().coerceAtLeast(0)
@@ -362,7 +565,36 @@ class CameraUiBridge(
         onZoomIndexChange(bestIdx)
     }
 
+    fun onDemoPinchZoom(newRatio: Float) {
+        if (!_uiState.value.isDemoMode) return
+        val clamped = newRatio.coerceIn(0.6f, 4.0f)
+        val maxIdx = _uiState.value.maxZoomIndex.coerceAtLeast(1)
+        val idx = (((clamped - 0.6f) / (4.0f - 0.6f)) * maxIdx).roundToInt().coerceIn(0, maxIdx)
+        _uiState.update {
+            it.copy(demoZoom = clamped, zoomRatio = clamped, zoomIndex = idx)
+        }
+    }
+
     fun onToggleManualIso(manual: Boolean) {
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { state ->
+                val newIso = if (manual) state.manualIso else 200
+                val newExp = if (manual) state.manualExposureTimeNs else 16_666_667L
+                state.copy(
+                    isManualIso = manual,
+                    liveIso = newIso,
+                    liveExposureTimeNs = newExp,
+                    demoExposureEv = computeDemoExposureEv(
+                        isManualIso = manual,
+                        iso = newIso,
+                        expNs = newExp,
+                        evSteps = state.exposureComp,
+                        evStep = state.exposureStep,
+                    ),
+                )
+            }
+            return
+        }
         val preview = activity.getPreview() ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val editor = prefs.edit()
@@ -391,13 +623,25 @@ class CameraUiBridge(
     fun onIsoFractionChange(fraction: Float) {
         val state = _uiState.value
         if (!state.supportsIsoRange) return
-        if (!state.isManualIso) {
-            onToggleManualIso(true)
-        }
         val min = state.minIso.toDouble().coerceAtLeast(1.0)
         val max = state.maxIso.toDouble().coerceAtLeast(min + 1.0)
         val iso = exp(ln(min) + fraction.coerceIn(0f, 1f) * ln(max / min)).roundToInt()
             .coerceIn(state.minIso, state.maxIso)
+
+        if (state.isDemoMode) {
+            _uiState.update { s ->
+                s.copy(
+                    isManualIso = true,
+                    manualIso = iso,
+                    liveIso = iso,
+                    demoExposureEv = computeDemoExposureEv(true, iso, s.manualExposureTimeNs, s.exposureComp, s.exposureStep),
+                )
+            }
+            return
+        }
+        if (!state.isManualIso) {
+            onToggleManualIso(true)
+        }
         activity.getPreview()?.setISO(iso)
         _uiState.update { it.copy(isManualIso = true, manualIso = iso) }
     }
@@ -405,18 +649,34 @@ class CameraUiBridge(
     fun onExposureTimeFractionChange(fraction: Float) {
         val state = _uiState.value
         if (!state.supportsExposureTime) return
-        if (!state.isManualIso) {
-            onToggleManualIso(true)
-        }
         val min = state.minExposureTimeNs.toDouble().coerceAtLeast(1.0)
         val max = state.maxExposureTimeNs.toDouble().coerceAtLeast(min + 1.0)
         val expNs = exp(ln(min) + fraction.coerceIn(0f, 1f) * ln(max / min)).toLong()
             .coerceIn(state.minExposureTimeNs, state.maxExposureTimeNs)
+
+        if (state.isDemoMode) {
+            _uiState.update { s ->
+                s.copy(
+                    isManualIso = true,
+                    manualExposureTimeNs = expNs,
+                    liveExposureTimeNs = expNs,
+                    demoExposureEv = computeDemoExposureEv(true, s.manualIso, expNs, s.exposureComp, s.exposureStep),
+                )
+            }
+            return
+        }
+        if (!state.isManualIso) {
+            onToggleManualIso(true)
+        }
         activity.getPreview()?.setExposureTime(expNs)
         _uiState.update { it.copy(isManualIso = true, manualExposureTimeNs = expNs) }
     }
 
     fun onToggleManualFocus(manual: Boolean) {
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { it.copy(isManualFocus = manual) }
+            return
+        }
         val preview = activity.getPreview() ?: return
         val targetMode = if (manual) {
             "focus_mode_manual2"
@@ -431,13 +691,18 @@ class CameraUiBridge(
 
     fun onFocusDistanceFractionChange(fraction: Float) {
         val state = _uiState.value
-        val preview = activity.getPreview() ?: return
         if (!state.supportsManualFocus) return
+        val scaled = ((Math.pow(100.0, fraction.coerceIn(0f, 1f).toDouble()) - 1.0) / 99.0).toFloat()
+        val distance = (scaled * state.minFocusDistance).coerceIn(0f, state.minFocusDistance)
+
+        if (state.isDemoMode) {
+            _uiState.update { it.copy(isManualFocus = true, focusDistance = distance) }
+            return
+        }
+        val preview = activity.getPreview() ?: return
         if (!state.isManualFocus) {
             preview.updateFocus("focus_mode_manual2", true, false)
         }
-        val scaled = ((Math.pow(100.0, fraction.coerceIn(0f, 1f).toDouble()) - 1.0) / 99.0).toFloat()
-        val distance = (scaled * state.minFocusDistance).coerceIn(0f, state.minFocusDistance)
         preview.setFocusDistance(distance, false, false)
         _uiState.update { it.copy(isManualFocus = true, focusDistance = distance) }
     }
@@ -446,11 +711,27 @@ class CameraUiBridge(
         val state = _uiState.value
         if (!state.supportsExposureComp) return
         val clamped = newValue.coerceIn(state.minExposureComp, state.maxExposureComp)
+        if (state.isDemoMode) {
+            _uiState.update { s ->
+                s.copy(
+                    exposureComp = clamped,
+                    demoExposureEv = computeDemoExposureEv(s.isManualIso, s.manualIso, s.manualExposureTimeNs, clamped, s.exposureStep),
+                )
+            }
+            return
+        }
         activity.getPreview()?.setExposure(clamped)
         _uiState.update { it.copy(exposureComp = clamped) }
     }
 
     fun onToggleManualWb(manual: Boolean) {
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { s ->
+                val kelvin = if (manual) s.wbTemperature else 5500
+                s.copy(isManualWb = manual, demoKelvin = kelvin)
+            }
+            return
+        }
         val preview = activity.getPreview() ?: return
         val controller = preview.getCameraController() ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
@@ -472,10 +753,14 @@ class CameraUiBridge(
     fun onWbTempChange(tempKelvin: Int) {
         val state = _uiState.value
         if (!state.supportsManualWb) return
+        val clamped = tempKelvin.coerceIn(state.minWbTemp, state.maxWbTemp)
+        if (state.isDemoMode) {
+            _uiState.update { it.copy(isManualWb = true, wbTemperature = clamped, demoKelvin = clamped) }
+            return
+        }
         if (!state.isManualWb) {
             onToggleManualWb(true)
         }
-        val clamped = tempKelvin.coerceIn(state.minWbTemp, state.maxWbTemp)
         activity.getPreview()?.setWhiteBalanceTemperature(clamped)
         _uiState.update { it.copy(isManualWb = true, wbTemperature = clamped) }
     }
@@ -487,6 +772,10 @@ class CameraUiBridge(
     }
 
     fun onSelectAspectRatio(option: AspectRatioOption) {
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { it.copy(selectedAspectRatio = option) }
+            return
+        }
         val preview = activity.getPreview() ?: return
         val appInterface = activity.getApplicationInterface() ?: return
         val sizes = preview.getSupportedPictureSizes(true) ?: return
@@ -502,7 +791,6 @@ class CameraUiBridge(
             AspectRatioOption.RATIO_FULL -> fullRatio
         }
 
-        // Elegir la resolucion de mayor megapixeles dentro de la tolerancia de relacion de aspecto
         val matching = sizes.filter { size ->
             val r = max(size.width, size.height).toFloat() / min(size.width, size.height).coerceAtLeast(1).toFloat()
             abs(r - targetRatio) <= 0.08f
@@ -555,6 +843,20 @@ class CameraUiBridge(
         prefs.edit().putBoolean(PreferenceKeys.AutoStabilisePreferenceKey, enabled).apply()
         activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
         _uiState.update { it.copy(isAutoLevelEnabled = enabled) }
+    }
+
+    private fun computeDemoExposureEv(
+        isManualIso: Boolean,
+        iso: Int,
+        expNs: Long,
+        evSteps: Int,
+        evStep: Float,
+    ): Float {
+        val baseEv = evSteps * evStep
+        if (!isManualIso) return baseEv.coerceIn(-3f, 3f)
+        val isoOffset = log2(iso.toFloat().coerceAtLeast(50f) / 200f) * 0.4f
+        val shutterOffset = log2(expNs.toFloat().coerceAtLeast(125_000f) / 16_666_667f) * 0.4f
+        return (baseEv + isoOffset + shutterOffset).coerceIn(-3f, 3f)
     }
 
     private fun detectCurrentAspectRatio(size: CameraController.Size?): AspectRatioOption {
