@@ -132,14 +132,7 @@ class CameraUiBridge(
             ?: emptyList()
         val videoQualityKey = PreferenceKeys.getVideoQualityPreferenceKey(cameraId, cameraIdPhys, false)
         val videoFpsKey = PreferenceKeys.getVideoFPSPreferenceKey(cameraId, cameraIdPhys)
-        val saveFolderRaw = if (appInterface.getStorageUtils().isUsingSAF()) {
-            appInterface.getStorageUtils().getSaveLocationSAF()
-        } else {
-            appInterface.getStorageUtils().getSaveLocation()
-        }
-        val saveFolderDisplay = activity.getSaveLocationHandler()
-            ?.getHumanReadableSaveFolder(saveFolderRaw)
-            ?.takeIf { it.isNotBlank() } ?: saveFolderRaw
+        val saveFolderDisplay = activity.getSaveFolderDisplayName()
 
         _uiState.update { state ->
             state.copy(
@@ -250,12 +243,7 @@ class CameraUiBridge(
             "6" to "1080p Full HD",
             "5" to "720p HD",
         )
-        val saveFolderRaw = appInterface?.getStorageUtils()?.let { su ->
-            if (su.isUsingSAF()) su.getSaveLocationSAF() else su.getSaveLocation()
-        } ?: "OpenCamera"
-        val saveFolderDisplay = activity.getSaveLocationHandler()
-            ?.getHumanReadableSaveFolder(saveFolderRaw)
-            ?.takeIf { it.isNotBlank() } ?: saveFolderRaw
+        val saveFolderDisplay = activity.getSaveFolderDisplayName()
 
         _uiState.update { state ->
             state.copy(

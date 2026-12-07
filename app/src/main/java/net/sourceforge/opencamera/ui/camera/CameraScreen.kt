@@ -193,7 +193,9 @@ fun CameraScreen(
                     .background(if (state.isDemoMode) Color.Black else Color.Transparent),
                 contentAlignment = Alignment.Center,
             ) {
-                val containerAspect = (constraints.maxWidth.toFloat() / constraints.maxHeight.coerceAtLeast(1).toFloat())
+                val viewportWidthPx = constraints.maxWidth.toFloat()
+                val viewportHeightPx = constraints.maxHeight.toFloat()
+                val containerAspect = (viewportWidthPx / viewportHeightPx.coerceAtLeast(1f))
                     .coerceIn(0.45f, 1.0f)
                 val targetAspectRatio = when (state.selectedAspectRatio) {
                     AspectRatioOption.RATIO_4_3 -> 3f / 4f
@@ -376,9 +378,9 @@ fun CameraScreen(
                             val maxEv = state.maxExposureComp.coerceAtLeast(state.minExposureComp + 1).toFloat()
                             val evFrac = ((state.exposureComp - minEv) / (maxEv - minEv)).coerceIn(0f, 1f)
                             val offsetX = (activeTap.x + with(density) { 46.dp.toPx() })
-                                .coerceIn(0f, (constraints.maxWidth - with(density) { 40.dp.toPx() }).coerceAtLeast(0f))
+                                .coerceIn(0f, (viewportWidthPx - with(density) { 40.dp.toPx() }).coerceAtLeast(0f))
                             val offsetY = (activeTap.y - with(density) { 70.dp.toPx() })
-                                .coerceIn(0f, (constraints.maxHeight - with(density) { 140.dp.toPx() }).coerceAtLeast(0f))
+                                .coerceIn(0f, (viewportHeightPx - with(density) { 140.dp.toPx() }).coerceAtLeast(0f))
 
                             InlineExposureBar(
                                 fraction = evFrac,

@@ -4748,6 +4748,18 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         }
     }
 
+    public String getSaveFolderDisplayName() {
+        String saveFolderRaw = applicationInterface.getStorageUtils().isUsingSAF()
+                ? applicationInterface.getStorageUtils().getSaveLocationSAF()
+                : applicationInterface.getStorageUtils().getSaveLocation();
+        String human = saveLocationHandler != null
+                ? saveLocationHandler.getHumanReadableSaveFolder(saveFolderRaw)
+                : null;
+        return (human != null && !human.isEmpty())
+                ? human
+                : (saveFolderRaw != null && !saveFolderRaw.isEmpty() ? saveFolderRaw : "OpenCamera");
+    }
+
     private void openFolderChooserDialog() {
         if( MyDebug.LOG )
             Log.d(TAG, "openFolderChooserDialog");
