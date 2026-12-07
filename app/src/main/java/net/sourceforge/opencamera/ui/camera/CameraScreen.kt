@@ -182,6 +182,11 @@ fun CameraScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         bridge.onCycleFlash()
                     },
+                    onOpenColorProfiles = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        bridge.onToggleQuickSettings(true)
+                    },
+                    onAnalyzeScene = bridge::onAnalyzeScene,
                 )
             }
 
@@ -196,10 +201,13 @@ fun CameraScreen(
                 val viewportWidthPx = constraints.maxWidth.toFloat()
                 val viewportHeightPx = constraints.maxHeight.toFloat()
                 val containerAspect = (viewportWidthPx / viewportHeightPx.coerceAtLeast(1f))
-                    .coerceIn(0.45f, 1.0f)
+                    .coerceIn(0.01f, 4.0f)
                 val targetAspectRatio = when (state.selectedAspectRatio) {
+                    AspectRatioOption.RATIO_1_1 -> 1f
                     AspectRatioOption.RATIO_4_3 -> 3f / 4f
+                    AspectRatioOption.RATIO_3_2 -> 2f / 3f
                     AspectRatioOption.RATIO_16_9 -> 9f / 16f
+                    AspectRatioOption.RATIO_21_9 -> 9f / 21f
                     AspectRatioOption.RATIO_FULL -> containerAspect
                 }
                 val animatedAspect by animateFloatAsState(
@@ -207,6 +215,26 @@ fun CameraScreen(
                     animationSpec = PixelSpring,
                     label = "viewfinderAspect",
                 )
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val viewportRatio = animatedAspect.coerceAtLeast(0.01f)
+                    val frameHeight = minOf(size.height, size.width / viewportRatio)
+                    val frameWidth = frameHeight * viewportRatio
+                    val left = (size.width - frameWidth) / 2f
+                    val top = (size.height - frameHeight) / 2f
+                    val corner = 28.dp.toPx()
+                    val mask = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(0f, 0f, size.width, size.height))
+                        addRoundRect(
+                            RoundRect(
+                                rect = Rect(left, top, left + frameWidth, top + frameHeight),
+                                cornerRadius = CornerRadius(corner, corner),
+                            ),
+                        )
+                    }
+                    drawPath(mask, Color.Black)
+                }
 
                 val currentZoomDelta by rememberUpdatedState(bridge::onPinchZoomFactor)
                 val currentTap by rememberUpdatedState { offset: Offset ->
@@ -329,6 +357,71 @@ fun CameraScreen(
                             ),
                             modifier = Modifier.align(Alignment.Center),
                         )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.statusBanner != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.94f),
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        ) {
+                            Text(
+                                text = state.statusBanner.orEmpty(),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.showAiEnhanceChip && !state.aiAutoEnhanceWifiOnly,
+                        enter = fadeIn() + slideInVertically { it / 2 },
+                        exit = fadeOut() + slideOutVertically { it / 2 },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 62.dp),
+                    ) {
+                        AssistChip(
+                            onClick = bridge::onEnhanceLatestPhoto,
+                            enabled = !state.isAiProcessing,
+                            label = { Text("✨ Mejorar con IA") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                )
+                            },
+                        )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.selectedPixelMode == PixelCameraMode.NIGHT && !state.isVideoMode,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (state.isDeviceSteady) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                            },
+                            contentColor = if (state.isDeviceSteady) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        ) {
+                            Text(
+                                text = if (state.isDeviceSteady) "Pulso estable · Listo" else "Mantén firme el teléfono...",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
                     }
 
                     // Cuenta regresiva animada en el centro del visor
@@ -513,6 +606,7 @@ fun CameraScreen(
                     onToggleHistogram = bridge::onToggleHistogram,
                     onToggleFocusPeaking = bridge::onToggleFocusPeaking,
                     onSelectAspectRatio = bridge::onSelectAspectRatio,
+                    onSelectColorProfile = bridge::onSelectColorProfile,
                     onSelectTimer = bridge::onSelectTimerSeconds,
                     onOpenFullSettings = bridge::onOpenFullSettings,
                 )
@@ -634,7 +728,10 @@ private fun DemoViewfinderLayer(
     )
 
     val colorMatrix = remember(animatedEv, animatedKelvin) {
-        buildDemoColorMatrix(exposureEv = animatedEv, kelvin = animatedKelvin)
+        combineColorMatrices(
+            buildDemoColorMatrix(exposureEv = animatedEv, kelvin = animatedKelvin),
+            state.colorProfile.colorMatrix(),
+        )
     }
     val focusBlurDp = if (state.isManualFocus) {
         (abs(state.focusDistance - 2.0f) * 0.6f).coerceIn(0f, 6f).dp

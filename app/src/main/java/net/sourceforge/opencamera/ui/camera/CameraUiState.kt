@@ -26,8 +26,11 @@ enum class RawCaptureMode(val label: String, val prefValue: String) {
 }
 
 enum class AspectRatioOption(val label: String) {
+    RATIO_1_1("1:1"),
     RATIO_4_3("4:3"),
+    RATIO_3_2("3:2"),
     RATIO_16_9("16:9"),
+    RATIO_21_9("21:9"),
     RATIO_FULL("Full"),
 }
 
@@ -49,6 +52,7 @@ data class CameraUiState(
     val isQuickSettingsOpen: Boolean = false,
     val isFullSettingsOpen: Boolean = false,
     val isZoomRulerExpanded: Boolean = false,
+    val isDeviceSteady: Boolean = false,
 
     // Hardware y capacidades
     val hasMultipleCameras: Boolean = false,
@@ -61,6 +65,7 @@ data class CameraUiState(
     val supportsHdr: Boolean = false,
     val isHdrEnabled: Boolean = false,
     val selectedAspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
+    val colorProfile: ColorProfile = ColorProfile.NATURAL,
 
     // Captura / video / temporizador
     val isRecording: Boolean = false,
@@ -131,6 +136,7 @@ data class CameraUiState(
     val volumeKeysMode: String = "volume_take_photo",
     val repeatMode: String = "1",
     val jpegQuality: Int = 90,
+    val naturalSharpnessEnabled: Boolean = true,
     val photoModeValue: String = "preference_photo_mode_std",
     val stampEnabled: Boolean = false,
     val gridModeValue: String = "preference_grid_none",
@@ -154,4 +160,13 @@ data class CameraUiState(
 
     // Miniatura de galeria
     val galleryThumbnail: ImageBitmap? = null,
+    val aiProvider: String = "disabled",
+    val aiApiKey: String = "",
+    val aiAutoEnhanceWifiOnly: Boolean = false,
+    val aiModel: String = "REAL_ESRGAN",
+    val isAiProcessing: Boolean = false,
+    val isAiAnalyzing: Boolean = false,
+    val latestPhotoUri: String? = null,
+    val showAiEnhanceChip: Boolean = false,
+    val statusBanner: String? = null,
 )

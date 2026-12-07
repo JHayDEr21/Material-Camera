@@ -71,6 +71,18 @@ public class PreferenceKeys {
 
     public static final String ImageFormatPreferenceKey = "preference_image_format";
 
+    public static final String CameraAspectRatioPreferenceKey = "preference_camera_aspect_ratio";
+
+    public static final String CameraColorProfilePreferenceKey = "preference_camera_color_profile";
+
+    public static final String NaturalSharpnessPreferenceKey = "pref_natural_sharpness";
+
+    public static final String CloudAiProviderPreferenceKey = "pref_cloud_ai_provider";
+
+    public static final String CloudAiAutoWifiPreferenceKey = "pref_cloud_ai_auto_wifi";
+
+    public static final String CloudAiModelPreferenceKey = "pref_cloud_ai_model";
+
     public static final String IsVideoPreferenceKey = "is_video";
 
     public static final String ExposurePreferenceKey = "preference_exposure";

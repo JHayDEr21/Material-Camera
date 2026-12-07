@@ -68,10 +68,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import net.sourceforge.opencamera.ui.camera.CameraUiBridge
 import net.sourceforge.opencamera.ui.camera.CameraUiState
 import net.sourceforge.opencamera.ui.camera.RawCaptureMode
+import net.sourceforge.opencamera.ai.ReplicateModel
 import net.sourceforge.opencamera.ui.theme.tabular
 import kotlin.math.roundToInt
 
@@ -93,6 +97,8 @@ private enum class SettingsDialogKind {
     ZEBRA_STRIPES,
     FILE_PREFIX,
     ABOUT,
+    AI_PROVIDER,
+    AI_MODEL,
 }
 
 /** Pantalla completa de configuracion Material Design 3 con todas las categorias de Open Camera. */
@@ -213,6 +219,18 @@ fun FullSettingsScreen(
             "242" to "95%",
             "255" to "100%",
         )
+    }
+
+    val aiProviderOptions = remember {
+        listOf(
+            "disabled" to "Desactivado",
+            "gemini" to "Google Gemini",
+            "replicate" to "Replicate",
+        )
+    }
+
+    val aiModelOptions = remember {
+        ReplicateModel.entries.map { it.name to it.label }
     }
 
     Scaffold(
@@ -336,6 +354,20 @@ fun FullSettingsScreen(
                     },
                     leadingContent = { Icon(Icons.Rounded.HighQuality, contentDescription = null) },
                     modifier = Modifier.clickable { activeDialog = SettingsDialogKind.JPEG_QUALITY },
+                )
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text("Nitidez natural") },
+                    supportingContent = { Text("Reduce el sobreenfoque artificial si la cámara lo admite") },
+                    leadingContent = { Icon(Icons.Rounded.CameraEnhance, contentDescription = null) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.naturalSharpnessEnabled,
+                            onCheckedChange = bridge::setNaturalSharpness,
+                        )
+                    },
                 )
             }
 
@@ -596,6 +628,60 @@ fun FullSettingsScreen(
                 )
             }
 
+            item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+            item { SettingsSectionHeader("IA y Nube") }
+
+            item {
+                val providerLabel = aiProviderOptions.firstOrNull { it.first == state.aiProvider }?.second
+                    ?: "Desactivado"
+                ListItem(
+                    headlineContent = { Text("Proveedor de IA") },
+                    supportingContent = { Text(providerLabel) },
+                    leadingContent = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                    modifier = Modifier.clickable { activeDialog = SettingsDialogKind.AI_PROVIDER },
+                )
+            }
+
+            item {
+                OutlinedTextField(
+                    value = state.aiApiKey,
+                    onValueChange = bridge::setAiApiKey,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    label = { Text("API Key") },
+                    supportingText = { Text("Se cifra con Android Keystore y no se guarda en texto plano.") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                )
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text("Mejora automática solo por Wi-Fi") },
+                    supportingContent = { Text("Envía la foto a Replicate únicamente con Wi-Fi activo") },
+                    leadingContent = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.aiAutoEnhanceWifiOnly,
+                            onCheckedChange = bridge::setAiAutoEnhanceWifiOnly,
+                        )
+                    },
+                )
+            }
+
+            item {
+                val modelLabel = aiModelOptions.firstOrNull { it.first == state.aiModel }?.second
+                    ?: aiModelOptions.first().second
+                ListItem(
+                    headlineContent = { Text("Modelo Replicate") },
+                    supportingContent = { Text(modelLabel) },
+                    leadingContent = { Icon(Icons.Rounded.Science, contentDescription = null) },
+                    modifier = Modifier.clickable { activeDialog = SettingsDialogKind.AI_MODEL },
+                )
+            }
+
             // --- PUENTE DIRECTO A AJUSTES COMPLETOS DE SISTEMA (MyPreferenceFragment) ---
             item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
             item {
@@ -638,7 +724,7 @@ fun FullSettingsScreen(
             // --- ACERCA DE ---
             item {
                 ListItem(
-                    headlineContent = { Text("Cámara M3 · Pre 3") },
+                    headlineContent = { Text("Cámara M3 · Beta 1.4") },
                     supportingContent = { Text("Basado en Open Camera (Mark Harman) · Licencia GPL-3.0") },
                     leadingContent = { Icon(Icons.Rounded.Info, contentDescription = null) },
                     modifier = Modifier
@@ -808,6 +894,20 @@ fun FullSettingsScreen(
                     "Fork moderno de Open Camera rediseñado 100% bajo Material Design 3 en Jetpack Compose, " +
                         "conservando el motor nativo Camera2 API, soporte RAW/DNG y todas las preferencias originales.\n\n" +
                         "Créditos originales: Mark Harman (Open Camera, GPL-3.0).",
+                )
+                SettingsDialogKind.AI_PROVIDER -> SingleChoiceSettingsDialog(
+                    title = "Proveedor de IA",
+                    options = aiProviderOptions,
+                    selected = state.aiProvider,
+                    onSelect = { bridge.setAiProvider(it); activeDialog = null },
+                    onDismiss = { activeDialog = null },
+                )
+                SettingsDialogKind.AI_MODEL -> SingleChoiceSettingsDialog(
+                    title = "Modelo de restauración",
+                    options = aiModelOptions,
+                    selected = state.aiModel,
+                    onSelect = { bridge.setAiModel(it); activeDialog = null },
+                    onDismiss = { activeDialog = null },
                 )
             },
             confirmButton = {

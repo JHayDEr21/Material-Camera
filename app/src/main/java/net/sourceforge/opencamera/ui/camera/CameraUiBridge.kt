@@ -2,12 +2,30 @@ package net.sourceforge.opencamera.ui.camera
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ColorMatrix as AndroidColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
+import android.os.Build
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.preference.PreferenceManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
 import android.view.MotionEvent
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +34,8 @@ import net.sourceforge.opencamera.MainActivity
 import net.sourceforge.opencamera.MyApplicationInterface
 import net.sourceforge.opencamera.PreferenceKeys
 import net.sourceforge.opencamera.R
+import net.sourceforge.opencamera.ai.CloudAiEnhancer
+import net.sourceforge.opencamera.ai.ReplicateModel
 import net.sourceforge.opencamera.cameracontroller.CameraController
 import net.sourceforge.opencamera.preview.ApplicationInterface
 import kotlin.math.abs
@@ -25,6 +45,7 @@ import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Puente desacoplado entre el motor nativo de Open Camera y la UI Pixel Camera Material 3.
@@ -39,6 +60,63 @@ class CameraUiBridge(
     private var demoTimerStartMs: Long = 0L
     private val demoHandler = Handler(Looper.getMainLooper())
     private var demoTimerRunnable: Runnable? = null
+    private val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var aiChipRunnable: Runnable? = null
+    private var statusBannerJob: kotlinx.coroutines.Job? = null
+    private val sensorManager = activity.getSystemService(SensorManager::class.java)
+    private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val gyroscope = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private var accelerationStable = false
+    private var rotationStable = false
+    private var steadyMonitoring = false
+    private val steadyListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val values = event.values
+            when (event.sensor.type) {
+                Sensor.TYPE_ACCELEROMETER -> {
+                    val magnitude = sqrt(values[0] * values[0] + values[1] * values[1] + values[2] * values[2])
+                    accelerationStable = abs(magnitude - SensorManager.GRAVITY_EARTH) < 0.35f
+                }
+                Sensor.TYPE_GYROSCOPE -> {
+                    val magnitude = sqrt(values[0] * values[0] + values[1] * values[1] + values[2] * values[2])
+                    rotationStable = magnitude < 0.10f
+                }
+            }
+            val hasSensor = accelerometer != null || gyroscope != null
+            val steady = hasSensor &&
+                (accelerometer == null || accelerationStable) &&
+                (gyroscope == null || rotationStable)
+            _uiState.update { it.copy(isDeviceSteady = steady) }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    fun startSteadyMonitoring() {
+        if (steadyMonitoring || _uiState.value.selectedPixelMode != PixelCameraMode.NIGHT || _uiState.value.isVideoMode) return
+        if (_uiState.value.isDemoMode) {
+            _uiState.update { it.copy(isDeviceSteady = true) }
+            return
+        }
+        val manager = sensorManager ?: return
+        var registered = false
+        accelerometer?.let {
+            registered = manager.registerListener(steadyListener, it, SensorManager.SENSOR_DELAY_GAME) || registered
+        }
+        gyroscope?.let {
+            registered = manager.registerListener(steadyListener, it, SensorManager.SENSOR_DELAY_GAME) || registered
+        }
+        steadyMonitoring = registered
+        _uiState.update { it.copy(isDeviceSteady = false) }
+    }
+
+    fun stopSteadyMonitoring() {
+        if (steadyMonitoring) {
+            sensorManager?.unregisterListener(steadyListener)
+            steadyMonitoring = false
+        }
+        _uiState.update { it.copy(isDeviceSteady = false) }
+    }
 
     fun syncFromCamera() {
         val preview = activity.getPreview()
@@ -123,7 +201,9 @@ class CameraUiBridge(
         val gridMode = prefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none") ?: "preference_grid_none"
         val histogramPref = prefs.getString(PreferenceKeys.HistogramPreferenceKey, "preference_histogram_off") ?: "preference_histogram_off"
         val timerSec = (appInterface.getTimerPref() / 1000L).coerceAtLeast(0L)
-        val aspectRatio = detectCurrentAspectRatio(preview.getCurrentPictureSize())
+        val aspectRatio = AspectRatioOption.entries.firstOrNull {
+            it.name == prefs.getString(PreferenceKeys.CameraAspectRatioPreferenceKey, null)
+        } ?: detectCurrentAspectRatio(preview.getCurrentPictureSize())
 
         val cameraId = preview.getCameraId()
         val cameraIdPhys = appInterface.getCameraIdSPhysicalPref()
@@ -133,6 +213,7 @@ class CameraUiBridge(
         val videoQualityKey = PreferenceKeys.getVideoQualityPreferenceKey(cameraId, cameraIdPhys, false)
         val videoFpsKey = PreferenceKeys.getVideoFPSPreferenceKey(cameraId, cameraIdPhys)
         val saveFolderDisplay = activity.getSaveFolderDisplayName()
+        val savedAiApiKey = readSavedAiApiKey()
 
         _uiState.update { state ->
             state.copy(
@@ -207,6 +288,15 @@ class CameraUiBridge(
                 volumeKeysMode = prefs.getString(PreferenceKeys.VolumeKeysPreferenceKey, "volume_take_photo") ?: "volume_take_photo",
                 repeatMode = prefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1",
                 jpegQuality = prefs.getString(PreferenceKeys.QualityPreferenceKey, "90")?.toIntOrNull() ?: 90,
+                naturalSharpnessEnabled = prefs.getBoolean(PreferenceKeys.NaturalSharpnessPreferenceKey, true),
+                colorProfile = ColorProfile.entries.firstOrNull {
+                    it.name == prefs.getString(PreferenceKeys.CameraColorProfilePreferenceKey, "NATURAL")
+                } ?: ColorProfile.NATURAL,
+                aiProvider = prefs.getString(PreferenceKeys.CloudAiProviderPreferenceKey, "disabled") ?: "disabled",
+                aiApiKey = savedAiApiKey,
+                aiAutoEnhanceWifiOnly = prefs.getBoolean(PreferenceKeys.CloudAiAutoWifiPreferenceKey, false),
+                aiModel = prefs.getString(PreferenceKeys.CloudAiModelPreferenceKey, ReplicateModel.REAL_ESRGAN.name)
+                    ?: ReplicateModel.REAL_ESRGAN.name,
                 photoModeValue = prefs.getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std") ?: "preference_photo_mode_std",
                 stampEnabled = prefs.getString(PreferenceKeys.StampPreferenceKey, "preference_stamp_no") == "preference_stamp_yes",
                 gridModeValue = gridMode,
@@ -229,6 +319,8 @@ class CameraUiBridge(
                 saveFolderDisplay = saveFolderDisplay,
             )
         }
+        startSteadyMonitoring()
+        applyColorProfileToPreview(_uiState.value.colorProfile)
     }
 
     private fun syncSystemPreferencesOnly() {
@@ -244,6 +336,7 @@ class CameraUiBridge(
             "5" to "720p HD",
         )
         val saveFolderDisplay = activity.getSaveFolderDisplayName()
+        val savedAiApiKey = readSavedAiApiKey()
 
         _uiState.update { state ->
             state.copy(
@@ -257,6 +350,15 @@ class CameraUiBridge(
                 volumeKeysMode = prefs.getString(PreferenceKeys.VolumeKeysPreferenceKey, "volume_take_photo") ?: "volume_take_photo",
                 repeatMode = prefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1",
                 jpegQuality = prefs.getString(PreferenceKeys.QualityPreferenceKey, "90")?.toIntOrNull() ?: 90,
+                naturalSharpnessEnabled = prefs.getBoolean(PreferenceKeys.NaturalSharpnessPreferenceKey, true),
+                colorProfile = ColorProfile.entries.firstOrNull {
+                    it.name == prefs.getString(PreferenceKeys.CameraColorProfilePreferenceKey, "NATURAL")
+                } ?: ColorProfile.NATURAL,
+                aiProvider = prefs.getString(PreferenceKeys.CloudAiProviderPreferenceKey, "disabled") ?: "disabled",
+                aiApiKey = savedAiApiKey,
+                aiAutoEnhanceWifiOnly = prefs.getBoolean(PreferenceKeys.CloudAiAutoWifiPreferenceKey, false),
+                aiModel = prefs.getString(PreferenceKeys.CloudAiModelPreferenceKey, ReplicateModel.REAL_ESRGAN.name)
+                    ?: ReplicateModel.REAL_ESRGAN.name,
                 rawMode = rawMode,
                 photoModeValue = prefs.getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std") ?: "preference_photo_mode_std",
                 isHdrEnabled = prefs.getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std") == "preference_photo_mode_hdr",
@@ -285,6 +387,9 @@ class CameraUiBridge(
                 savePhotoPrefix = prefs.getString(PreferenceKeys.SavePhotoPrefixPreferenceKey, "IMG_") ?: "IMG_",
                 saveFolderDisplay = saveFolderDisplay,
                 timerPrefSeconds = (prefs.getString(PreferenceKeys.TimerPreferenceKey, "0")?.toLongOrNull() ?: 0L),
+                selectedAspectRatio = AspectRatioOption.entries.firstOrNull {
+                    it.name == prefs.getString(PreferenceKeys.CameraAspectRatioPreferenceKey, null)
+                } ?: state.selectedAspectRatio,
             )
         }
     }
@@ -415,6 +520,198 @@ class CameraUiBridge(
 
     fun onSavingImage(started: Boolean) {
         _uiState.update { it.copy(isSavingImage = started) }
+    }
+
+    fun setAiProvider(provider: String) {
+        require(provider in setOf("disabled", "gemini", "replicate"))
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putString(PreferenceKeys.CloudAiProviderPreferenceKey, provider)
+            .apply()
+        _uiState.update { it.copy(aiProvider = provider) }
+    }
+
+    fun setAiApiKey(apiKey: String) {
+        try {
+            CloudAiEnhancer.storeApiKey(activity, apiKey)
+            _uiState.update { it.copy(aiApiKey = apiKey) }
+        } catch (error: Exception) {
+            showStatusBanner("No se pudo guardar la API Key de forma segura.")
+        }
+    }
+
+    private fun readSavedAiApiKey(): String =
+        try {
+            CloudAiEnhancer.readApiKey(activity)
+        } catch (error: Exception) {
+            showStatusBanner("No se pudo descifrar la API Key guardada.")
+            ""
+        }
+
+    fun setAiAutoEnhanceWifiOnly(enabled: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(PreferenceKeys.CloudAiAutoWifiPreferenceKey, enabled)
+            .apply()
+        _uiState.update { it.copy(aiAutoEnhanceWifiOnly = enabled) }
+    }
+
+    fun setAiModel(modelName: String) {
+        val model = ReplicateModel.entries.firstOrNull { it.name == modelName } ?: return
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putString(PreferenceKeys.CloudAiModelPreferenceKey, model.name)
+            .apply()
+        _uiState.update { it.copy(aiModel = model.name) }
+    }
+
+    fun onPhotoSaved(uri: Uri?) {
+        if (uri == null) return
+        val state = _uiState.value
+        _uiState.update { it.copy(latestPhotoUri = uri.toString()) }
+        if (state.aiProvider != "replicate" || state.aiApiKey.isBlank()) return
+        if (state.aiAutoEnhanceWifiOnly) {
+            if (isWifiConnected()) {
+                startPhotoEnhancement(uri)
+            } else {
+                showStatusBanner("La mejora automática espera a una conexión Wi-Fi.")
+            }
+        } else {
+            aiChipRunnable?.let(demoHandler::removeCallbacks)
+            _uiState.update { it.copy(showAiEnhanceChip = true) }
+            val runnable = Runnable { _uiState.update { it.copy(showAiEnhanceChip = false) } }
+            aiChipRunnable = runnable
+            demoHandler.postDelayed(runnable, 4000L)
+        }
+    }
+
+    fun onEnhanceLatestPhoto() {
+        val state = _uiState.value
+        val uri = state.latestPhotoUri?.let(Uri::parse)
+        if (uri == null || state.aiProvider != "replicate" || state.aiApiKey.isBlank()) {
+            showStatusBanner("Configura Replicate y guarda una foto antes de mejorarla.")
+            return
+        }
+        startPhotoEnhancement(uri)
+    }
+
+    private fun startPhotoEnhancement(uri: Uri) {
+        if (_uiState.value.isAiProcessing) return
+        val state = _uiState.value
+        val apiKey = state.aiApiKey
+        val model = ReplicateModel.entries.firstOrNull { it.name == state.aiModel }
+            ?: ReplicateModel.REAL_ESRGAN
+        aiScope.launch {
+            _uiState.update { it.copy(isAiProcessing = true, showAiEnhanceChip = false) }
+            try {
+                CloudAiEnhancer.enhancePhoto(activity, uri, apiKey, model)
+                showStatusBanner("Copia mejorada guardada en la galería.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showStatusBanner("No se pudo mejorar la foto. Revisa conexión y API Key.")
+            } finally {
+                _uiState.update { it.copy(isAiProcessing = false) }
+            }
+        }
+    }
+
+    fun onAnalyzeScene() {
+        val state = _uiState.value
+        if (state.aiProvider != "gemini" || state.aiApiKey.isBlank()) {
+            showStatusBanner("Configura Gemini y su API Key para usar IA Auto.")
+            return
+        }
+        if (state.isAiAnalyzing) return
+        val previewBitmap = if (state.isDemoMode) {
+            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+            BitmapFactory.decodeResource(activity.resources, R.drawable.demo_camera_feed, options)
+        } else {
+            activity.getPreview()?.previewBitmapForAi()
+        }
+        if (previewBitmap == null) {
+            showStatusBanner("La vista previa de la cámara no está disponible.")
+            return
+        }
+        aiScope.launch {
+            _uiState.update { it.copy(isAiAnalyzing = true) }
+            try {
+                val recommendation = CloudAiEnhancer.analyzeSceneForPro(previewBitmap, state.aiApiKey)
+                applySceneRecommendation(recommendation)
+                showStatusBanner("Escena: ${recommendation.scene}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showStatusBanner("No se pudo analizar la escena. Revisa conexión y API Key.")
+            } finally {
+                previewBitmap.recycle()
+                _uiState.update { it.copy(isAiAnalyzing = false) }
+            }
+        }
+    }
+
+    private fun applySceneRecommendation(recommendation: net.sourceforge.opencamera.ai.SceneRecommendation) {
+        val state = _uiState.value
+        if (state.supportsIsoRange) {
+            if (!state.isManualIso) onToggleManualIso(true)
+            val isoRange = ln(state.maxIso.toDouble() / state.minIso.coerceAtLeast(1))
+            onIsoFractionChange(
+                (ln(recommendation.recommendedIso.toDouble() / state.minIso.coerceAtLeast(1)) / isoRange)
+                    .toFloat()
+                    .coerceIn(0f, 1f),
+            )
+        }
+        if (state.supportsExposureTime) {
+            val range = ln(state.maxExposureTimeNs.toDouble() / state.minExposureTimeNs.coerceAtLeast(1L))
+            onExposureTimeFractionChange(
+                (ln(recommendation.recommendedShutterNs.toDouble() / state.minExposureTimeNs.coerceAtLeast(1L)) / range)
+                    .toFloat()
+                    .coerceIn(0f, 1f),
+            )
+        }
+        if (state.supportsManualWb) {
+            if (!state.isManualWb) onToggleManualWb(true)
+            onWbTempChange(recommendation.recommendedKelvin)
+        }
+        if (state.supportsExposureComp) {
+            onExposureCompChange((recommendation.evOffset / state.exposureStep.coerceAtLeast(0.01f)).roundToInt())
+        }
+    }
+
+    private fun isWifiConnected(): Boolean {
+        val manager = activity.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        return manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    private fun showStatusBanner(message: String) {
+        statusBannerJob?.cancel()
+        _uiState.update { it.copy(statusBanner = message) }
+        statusBannerJob = aiScope.launch {
+            delay(4000L)
+            _uiState.update { state ->
+                if (state.statusBanner == message) state.copy(statusBanner = null) else state
+            }
+        }
+    }
+
+    fun cleanup() {
+        stopSteadyMonitoring()
+        aiChipRunnable?.let(demoHandler::removeCallbacks)
+        aiScope.cancel()
+    }
+
+    fun onSelectColorProfile(profile: ColorProfile) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putString(PreferenceKeys.CameraColorProfilePreferenceKey, profile.name)
+            .apply()
+        _uiState.update { it.copy(colorProfile = profile) }
+        applyColorProfileToPreview(profile)
+    }
+
+    private fun applyColorProfileToPreview(profile: ColorProfile) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val values = ColorProfileMatrices.valuesForName(profile.name) ?: return
+        val colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(values))
+        val effect = RenderEffect.createColorFilterEffect(colorFilter)
+        activity.getPreview()?.setRenderEffect(effect)
     }
 
     fun onQueueChanged(queueFull: Boolean) {
@@ -563,6 +860,7 @@ class CameraUiBridge(
         }
         if (_uiState.value.isDemoMode) {
             syncSystemPreferencesOnly()
+            startSteadyMonitoring()
         } else {
             syncFromCamera()
         }
@@ -648,6 +946,7 @@ class CameraUiBridge(
                 isProTrayVisible = shouldShowProTray,
             )
         }
+        if (mode == PixelCameraMode.NIGHT) startSteadyMonitoring() else stopSteadyMonitoring()
         if (_uiState.value.isDemoMode) return
 
         val preview = activity.getPreview() ?: return
@@ -698,6 +997,7 @@ class CameraUiBridge(
                 isProTrayVisible = if (video) false else it.isProTrayVisible,
             )
         }
+        if (video) stopSteadyMonitoring() else startSteadyMonitoring()
         if (_uiState.value.isDemoMode) return
         val preview = activity.getPreview() ?: return
         if (preview.isVideo() != video) {
@@ -996,8 +1296,11 @@ class CameraUiBridge(
     }
 
     fun onSelectAspectRatio(option: AspectRatioOption) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putString(PreferenceKeys.CameraAspectRatioPreferenceKey, option.name)
+            .apply()
+        _uiState.update { it.copy(selectedAspectRatio = option) }
         if (_uiState.value.isDemoMode) {
-            _uiState.update { it.copy(selectedAspectRatio = option) }
             return
         }
         val preview = activity.getPreview() ?: return
@@ -1010,8 +1313,11 @@ class CameraUiBridge(
             min(dm.widthPixels, dm.heightPixels).coerceAtLeast(1).toFloat()
 
         val targetRatio = when (option) {
+            AspectRatioOption.RATIO_1_1 -> 1f
             AspectRatioOption.RATIO_4_3 -> 4f / 3f
+            AspectRatioOption.RATIO_3_2 -> 3f / 2f
             AspectRatioOption.RATIO_16_9 -> 16f / 9f
+            AspectRatioOption.RATIO_21_9 -> 21f / 9f
             AspectRatioOption.RATIO_FULL -> fullRatio
         }
 
@@ -1020,14 +1326,19 @@ class CameraUiBridge(
             abs(r - targetRatio) <= 0.08f
         }
         val chosen = (matching.maxByOrNull { it.width.toLong() * it.height.toLong() }
-            ?: sizes.minByOrNull { size ->
-                val r = max(size.width, size.height).toFloat() / min(size.width, size.height).coerceAtLeast(1).toFloat()
-                abs(r - targetRatio)
-            }) ?: return
+            ?: sizes.minWithOrNull(
+                compareBy<CameraController.Size> {
+                    val r = max(it.width, it.height).toFloat() /
+                        min(it.width, it.height).coerceAtLeast(1).toFloat()
+                    abs(r - targetRatio)
+                }.thenByDescending { it.width.toLong() * it.height.toLong() },
+            )) ?: return
 
         appInterface.setCameraResolutionPref(chosen.width, chosen.height)
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putString(PreferenceKeys.CameraAspectRatioPreferenceKey, option.name)
+            .apply()
         activity.updateForSettings(true, "")
-        _uiState.update { it.copy(selectedAspectRatio = option) }
         syncFromCamera()
     }
 
@@ -1098,6 +1409,14 @@ class CameraUiBridge(
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         prefs.edit().putString(PreferenceKeys.QualityPreferenceKey, clamped.toString()).apply()
         _uiState.update { it.copy(jpegQuality = clamped) }
+    }
+
+    fun setNaturalSharpness(enabled: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(PreferenceKeys.NaturalSharpnessPreferenceKey, enabled)
+            .apply()
+        activity.updateForSettings(true, "")
+        _uiState.update { it.copy(naturalSharpnessEnabled = enabled) }
     }
 
     fun setRawMode(mode: RawCaptureMode) {
@@ -1266,8 +1585,11 @@ class CameraUiBridge(
         if (size == null || size.width <= 0 || size.height <= 0) return AspectRatioOption.RATIO_4_3
         val ratio = max(size.width, size.height).toFloat() / min(size.width, size.height).toFloat()
         return when {
+            abs(ratio - 1f) <= 0.04f -> AspectRatioOption.RATIO_1_1
             abs(ratio - (4f / 3f)) <= 0.08f -> AspectRatioOption.RATIO_4_3
+            abs(ratio - (3f / 2f)) <= 0.08f -> AspectRatioOption.RATIO_3_2
             abs(ratio - (16f / 9f)) <= 0.08f -> AspectRatioOption.RATIO_16_9
+            abs(ratio - (21f / 9f)) <= 0.08f -> AspectRatioOption.RATIO_21_9
             else -> AspectRatioOption.RATIO_FULL
         }
     }

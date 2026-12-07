@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.RawOn
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ internal fun QuickSettingsSheetContent(
     onToggleHistogram: (Boolean) -> Unit,
     onToggleFocusPeaking: (Boolean) -> Unit,
     onSelectAspectRatio: (AspectRatioOption) -> Unit,
+    onSelectColorProfile: (ColorProfile) -> Unit,
     onSelectTimer: (Long) -> Unit,
     onOpenFullSettings: () -> Unit,
 ) {
@@ -166,19 +168,38 @@ internal fun QuickSettingsSheetContent(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    aspectOptions.forEachIndexed { index, option ->
-                        SegmentedButton(
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    aspectOptions.forEach { option ->
+                        FilterChip(
                             selected = state.selectedAspectRatio == option,
                             onClick = { onSelectAspectRatio(option) },
-                            shape = SegmentedButtonDefaults.itemShape(index, aspectOptions.size),
-                            label = {
-                                Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.labelMedium.tabular(),
-                                )
-                            },
+                            label = { Text(option.label, style = MaterialTheme.typography.labelMedium.tabular()) },
                         )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Perfil de color",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            ColorProfile.entries.forEach { profile ->
+                                FilterChip(
+                                    selected = state.colorProfile == profile,
+                                    onClick = { onSelectColorProfile(profile) },
+                                    label = { Text(profile.label, style = MaterialTheme.typography.labelMedium) },
+                                )
+                            }
+                        }
                     }
                 }
             }

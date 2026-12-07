@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PanoramaHorizontal
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -50,8 +52,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -91,6 +94,8 @@ internal fun PixelTopBar(
     state: CameraUiState,
     onOpenQuickSettings: () -> Unit,
     onCycleFlash: () -> Unit,
+    onOpenColorProfiles: () -> Unit,
+    onAnalyzeScene: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -200,6 +205,23 @@ internal fun PixelTopBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (state.aiProvider == "gemini" && state.aiApiKey.isNotBlank()) {
+                AssistChip(
+                    onClick = onAnalyzeScene,
+                    enabled = !state.isAiAnalyzing,
+                    label = { Text("IA Auto", style = MaterialTheme.typography.labelSmall) },
+                    leadingIcon = {
+                        if (state.isAiAnalyzing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        }
+                    },
+                )
+            }
             if (state.isDemoMode) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
@@ -215,7 +237,7 @@ internal fun PixelTopBar(
             }
 
             if (state.supportsFlash) {
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onCycleFlash,
                     modifier = Modifier.size(38.dp),
                 ) {
@@ -229,6 +251,16 @@ internal fun PixelTopBar(
                         },
                     )
                 }
+            }
+            FilledTonalIconButton(
+                onClick = onOpenColorProfiles,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "Perfiles de color",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -515,20 +547,27 @@ internal fun PixelBottomDock(
                         },
                         label = "galleryThumbAnim",
                     ) { thumb ->
-                        if (thumb != null) {
-                            Image(
-                                bitmap = thumb,
-                                contentDescription = "Galeria",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Box(contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb,
+                                    contentDescription = "Galeria",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
                                 Icon(
                                     imageVector = Icons.Rounded.PhotoLibrary,
                                     contentDescription = "Galeria",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            if (state.isAiProcessing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(42.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }

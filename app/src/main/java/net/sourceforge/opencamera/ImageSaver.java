@@ -29,16 +29,23 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
 import android.graphics.Matrix;
 import android.location.Location;
 
 import android.net.Uri;
+import android.preference.PreferenceManager;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.util.Range;
 import android.util.Xml;
+
+import net.sourceforge.opencamera.ui.camera.ColorProfileMatrices;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlSerializer;
@@ -1845,6 +1852,134 @@ public class ImageSaver extends Thread {
         return compress_format;
     }
 
+    private float getSelectedPhotoAspectRatio() {
+        String option = PreferenceManager.getDefaultSharedPreferences(main_activity)
+                .getString(PreferenceKeys.CameraAspectRatioPreferenceKey, "RATIO_4_3");
+        if( option == null )
+            return 0.0f;
+        if( option.equals("RATIO_FULL") ) {
+            android.util.DisplayMetrics metrics = main_activity.getResources().getDisplayMetrics();
+            return (float)Math.max(metrics.widthPixels, metrics.heightPixels) /
+                    (float)Math.max(1, Math.min(metrics.widthPixels, metrics.heightPixels));
+        }
+        switch( option ) {
+            case "RATIO_1_1":
+                return 1.0f;
+            case "RATIO_3_2":
+                return 3.0f / 2.0f;
+            case "RATIO_16_9":
+                return 16.0f / 9.0f;
+            case "RATIO_21_9":
+                return 21.0f / 9.0f;
+            case "RATIO_4_3":
+            default:
+                return 4.0f / 3.0f;
+        }
+    }
+
+    private Bitmap cropBitmapToAspectRatio(Bitmap bitmap, float targetRatio) {
+        if( bitmap == null || targetRatio <= 0.0f )
+            return bitmap;
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        if( width <= 0 || height <= 0 )
+            return bitmap;
+        float orientedTargetRatio = width >= height ? targetRatio : 1.0f / targetRatio;
+        float currentRatio = (float)width / (float)height;
+        if( Math.abs(currentRatio - orientedTargetRatio) < 0.000001f )
+            return bitmap;
+
+        int [] ratio = getSelectedPhotoAspectRatioDimensions();
+        if( width < height ) {
+            int temp = ratio[0];
+            ratio[0] = ratio[1];
+            ratio[1] = temp;
+        }
+        int scale = Math.min(width / ratio[0], height / ratio[1]);
+        if( scale <= 0 )
+            return bitmap;
+        int cropWidth = ratio[0] * scale;
+        int cropHeight = ratio[1] * scale;
+
+        int left = (width - cropWidth) / 2;
+        int top = (height - cropHeight) / 2;
+        Bitmap cropped = Bitmap.createBitmap(bitmap, left, top, cropWidth, cropHeight);
+        if( cropped != bitmap )
+            bitmap.recycle();
+        return cropped;
+    }
+
+    private int [] getSelectedPhotoAspectRatioDimensions() {
+        String option = PreferenceManager.getDefaultSharedPreferences(main_activity)
+                .getString(PreferenceKeys.CameraAspectRatioPreferenceKey, "RATIO_4_3");
+        if( "RATIO_1_1".equals(option) )
+            return new int[]{1, 1};
+        if( "RATIO_3_2".equals(option) )
+            return new int[]{3, 2};
+        if( "RATIO_16_9".equals(option) )
+            return new int[]{16, 9};
+        if( "RATIO_21_9".equals(option) )
+            return new int[]{7, 3};
+        if( "RATIO_FULL".equals(option) ) {
+            android.util.DisplayMetrics metrics = main_activity.getResources().getDisplayMetrics();
+            int width = Math.max(metrics.widthPixels, metrics.heightPixels);
+            int height = Math.max(1, Math.min(metrics.widthPixels, metrics.heightPixels));
+            int divisor = greatestCommonDivisor(width, height);
+            return new int[]{width / divisor, height / divisor};
+        }
+        return new int[]{4, 3};
+    }
+
+    private int greatestCommonDivisor(int a, int b) {
+        while( b != 0 ) {
+            int remainder = a % b;
+            a = b;
+            b = remainder;
+        }
+        return Math.max(1, a);
+    }
+
+    private boolean needsAspectCrop(byte [] data, float targetRatio) {
+        if( targetRatio <= 0.0f )
+            return false;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        if( options.outWidth <= 0 || options.outHeight <= 0 )
+            return false;
+        float currentRatio = (float)Math.max(options.outWidth, options.outHeight) /
+                (float)Math.min(options.outWidth, options.outHeight);
+        float normalizedTarget = Math.max(targetRatio, 1.0f / targetRatio);
+        return Math.abs(currentRatio - normalizedTarget) >= 0.000001f;
+    }
+
+    private boolean needsAspectCrop(Bitmap bitmap, float targetRatio) {
+        if( bitmap == null || targetRatio <= 0.0f )
+            return false;
+        float currentRatio = (float)Math.max(bitmap.getWidth(), bitmap.getHeight()) /
+                (float)Math.min(bitmap.getWidth(), bitmap.getHeight());
+        float normalizedTarget = Math.max(targetRatio, 1.0f / targetRatio);
+        return Math.abs(currentRatio - normalizedTarget) >= 0.000001f;
+    }
+
+    private String getSelectedColorProfileName() {
+        return PreferenceManager.getDefaultSharedPreferences(main_activity)
+                .getString(PreferenceKeys.CameraColorProfilePreferenceKey, "NATURAL");
+    }
+
+    private Bitmap applySelectedColorProfile(Bitmap bitmap) {
+        float [] values = ColorProfileMatrices.valuesForName(getSelectedColorProfileName());
+        if( bitmap == null || values == null )
+            return bitmap;
+        Bitmap filtered = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
+        Paint paint = new Paint();
+        paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(values)));
+        new Canvas(filtered).drawBitmap(bitmap, 0f, 0f, paint);
+        if( filtered != bitmap )
+            bitmap.recycle();
+        return filtered;
+    }
+
     /** May be run in saver thread or picture callback thread (depending on whether running in background).
      *  The requests.images field is ignored, instead we save the supplied data or bitmap.
      *  If bitmap is null, then the supplied jpeg data is saved. If bitmap is non-null, then the bitmap is
@@ -1912,6 +2047,35 @@ public class ImageSaver extends Thread {
             if( !raw_only ) {
                 PostProcessing.PostProcessBitmapResult postProcessBitmapResult = postProcessing.postProcessBitmap(request, data, bitmap, ignore_exif_orientation);
                 bitmap = postProcessBitmapResult.bitmap;
+                float targetAspectRatio = getSelectedPhotoAspectRatio();
+                boolean shouldCrop = bitmap != null
+                        ? needsAspectCrop(bitmap, targetAspectRatio)
+                        : needsAspectCrop(data, targetAspectRatio);
+                boolean shouldApplyColorProfile = !"NATURAL".equals(getSelectedColorProfileName());
+                if( bitmap == null && (shouldCrop || shouldApplyColorProfile) ) {
+                    try {
+                        bitmap = ImageUtils.loadBitmapWithRotation(data, false);
+                    }
+                    catch( OutOfMemoryError | RuntimeException e ) {
+                        Log.e(TAG, "Failed to decode JPEG for selected photo processing; saving original", e);
+                    }
+                }
+                if( bitmap != null && shouldCrop ) {
+                    try {
+                        bitmap = cropBitmapToAspectRatio(bitmap, targetAspectRatio);
+                    }
+                    catch( IllegalArgumentException | OutOfMemoryError e ) {
+                        Log.e(TAG, "Failed to crop JPEG to selected aspect ratio; saving the uncropped image", e);
+                    }
+                }
+                if( bitmap != null && shouldApplyColorProfile ) {
+                    try {
+                        bitmap = applySelectedColorProfile(bitmap);
+                    }
+                    catch( IllegalArgumentException | OutOfMemoryError e ) {
+                        Log.e(TAG, "Failed to apply selected color profile; saving without the profile", e);
+                    }
+                }
             }
 
             if( raw_only ) {
@@ -2153,6 +2317,8 @@ public class ImageSaver extends Thread {
                     // broadcast for SAF is done later, when we've actually written out the file
                     storageUtils.broadcastFile(picFile, true, false, update_thumbnail, hasnoexifdatetime, null);
                     main_activity.test_last_saved_image = picFile.getAbsolutePath();
+                    if( !request.image_capture_intent )
+                        main_activity.onPhotoSavedForAi(Uri.fromFile(picFile));
                 }
 
                 if( request.image_capture_intent ) {
@@ -2191,6 +2357,8 @@ public class ImageSaver extends Thread {
                     }
 
                     main_activity.test_last_saved_imageuri = saveUri;
+                    if( saveUri != null && !request.image_capture_intent )
+                        main_activity.onPhotoSavedForAi(saveUri);
                 }
             }
         }

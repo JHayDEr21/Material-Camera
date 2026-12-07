@@ -2,6 +2,7 @@ package net.sourceforge.opencamera.cameracontroller;
 
 import net.sourceforge.opencamera.HDRProcessor;
 import net.sourceforge.opencamera.MyDebug;
+import net.sourceforge.opencamera.PreferenceKeys;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.concurrent.Executor;
 
 import android.app.Activity;
 import android.content.Context;
+import android.preference.PreferenceManager;
 import android.graphics.ImageFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
@@ -5186,12 +5188,54 @@ public class CameraController2 extends CameraController {
             previewBuilder.set(CaptureRequest.CONTROL_CAPTURE_INTENT, CaptureRequest.CONTROL_CAPTURE_INTENT_PREVIEW);
             previewIsVideoMode = false;
             camera_settings.setupBuilder(previewBuilder, false);
+            applyNaturalSharpness(previewBuilder);
             if( MyDebug.LOG )
                 Log.d(TAG, "successfully created preview request");
         }
         catch(CameraAccessException e) {
             MyDebug.logStackTrace(TAG, "failed to create capture request", e);
         }
+    }
+
+    private boolean isNaturalSharpnessEnabled() {
+        String photoMode = PreferenceManager.getDefaultSharedPreferences(context)
+                .getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std");
+        return PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean(PreferenceKeys.NaturalSharpnessPreferenceKey, true) &&
+                ("preference_photo_mode_std".equals(photoMode) ||
+                 "preference_photo_mode_noise_reduction".equals(photoMode) ||
+                 "preference_photo_mode_x_night".equals(photoMode));
+    }
+
+    private boolean isEdgeModeSupported(int mode) {
+        int [] modes = characteristics.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES);
+        if( modes == null )
+            return false;
+        for(int supported_mode : modes) {
+            if( supported_mode == mode )
+                return true;
+        }
+        return false;
+    }
+
+    private boolean isNoiseReductionModeSupported(int mode) {
+        int [] modes = characteristics.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
+        if( modes == null )
+            return false;
+        for(int supported_mode : modes) {
+            if( supported_mode == mode )
+                return true;
+        }
+        return false;
+    }
+
+    private void applyNaturalSharpness(CaptureRequest.Builder builder) {
+        if( previewIsVideoMode || !isNaturalSharpnessEnabled() )
+            return;
+        if( isEdgeModeSupported(CaptureRequest.EDGE_MODE_OFF) )
+            builder.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF);
+        if( isNoiseReductionModeSupported(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY) )
+            builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY);
     }
 
     // should synchronize calls to this method using background_camera_lock
@@ -6352,6 +6396,7 @@ public class CameraController2 extends CameraController {
                 stillBuilder = camera.createCaptureRequest(previewIsVideoMode ? CameraDevice.TEMPLATE_VIDEO_SNAPSHOT : camera_settings.has_iso ? CameraDevice.TEMPLATE_MANUAL : CameraDevice.TEMPLATE_STILL_CAPTURE);
                 stillBuilder.setTag(new RequestTagObject(RequestTagType.CAPTURE));
                 camera_settings.setupBuilder(stillBuilder, true);
+                applyNaturalSharpness(stillBuilder);
                 if( use_fake_precapture_mode && fake_precapture_torch_performed ) {
                     if( MyDebug.LOG )
                         Log.d(TAG, "setting torch for capture");
@@ -6602,6 +6647,7 @@ public class CameraController2 extends CameraController {
                 // come out underexposed on Pixel 6 Pro).
                 // n.b., don't set RequestTagType.CAPTURE here - we only do it for the last of the burst captures (see below)
                 camera_settings.setupBuilder(stillBuilder, true);
+                applyNaturalSharpness(stillBuilder);
 
                 if( MyDebug.LOG && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O  ) {
                     Boolean zsl = stillBuilder.get(CaptureRequest.CONTROL_ENABLE_ZSL);
@@ -7059,6 +7105,7 @@ public class CameraController2 extends CameraController {
                 // preview exposure time (e.g. for fast burst).
                 // n.b., don't set RequestTagType.CAPTURE here - we only do it for the last of the burst captures (see below)
                 camera_settings.setupBuilder(stillBuilder, true);
+                applyNaturalSharpness(stillBuilder);
                 if( use_fake_precapture_mode && fake_precapture_torch_performed ) {
                     if( MyDebug.LOG )
                         Log.d(TAG, "setting torch for capture");
@@ -7080,9 +7127,11 @@ public class CameraController2 extends CameraController {
                     // smeared out, and overall quality of photos in NR mode seems better if run noise reduction etc as normal.
                     if( MyDebug.LOG )
                         Log.d(TAG, "optimise settings for burst_for_noise_reduction");
-                    stillBuilder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF);
+                    if( isNoiseReductionModeSupported(CaptureRequest.NOISE_REDUCTION_MODE_OFF) )
+                        stillBuilder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF);
                     stillBuilder.set(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_OFF);
-                    stillBuilder.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF);
+                    if( isEdgeModeSupported(CaptureRequest.EDGE_MODE_OFF) )
+                        stillBuilder.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF);
                 }
 
                 if( !continuing_fast_burst ) {

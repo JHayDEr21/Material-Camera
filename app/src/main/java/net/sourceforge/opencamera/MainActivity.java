@@ -1028,6 +1028,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
     @Override
     protected void onDestroy() {
+        if( cameraUiBridge != null ) {
+            cameraUiBridge.cleanup();
+        }
         if( MyDebug.LOG ) {
             Log.d(TAG, "onDestroy");
             Log.d(TAG, "size of preloaded_bitmap_resources: " + preloaded_bitmap_resources.size());
@@ -1358,6 +1361,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         mainUI.layoutUI();
         if( cameraUiBridge != null ) {
             cameraUiBridge.syncFromCamera();
+            cameraUiBridge.startSteadyMonitoring();
         }
 
         // If the cached last media has exif datetime info, it's fine to just call updateGalleryIcon(),
@@ -1508,6 +1512,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         }
         super.onPause(); // docs say to call this before freeing other things
         this.app_is_paused = true;
+        if( cameraUiBridge != null ) {
+            cameraUiBridge.stopSteadyMonitoring();
+        }
 
         mainUI.destroyPopup(); // important as user could change/reset settings from Android settings when pausing
         if( this.switch_multi_camera_dialog != null ) {
@@ -4174,6 +4181,12 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
     /** Shows a thumbnail for the gallery icon.
      */
+    public void onPhotoSavedForAi(Uri uri) {
+        if( cameraUiBridge != null ) {
+            cameraUiBridge.onPhotoSaved(uri);
+        }
+    }
+
     void updateGalleryIcon(Bitmap thumbnail) {
         if( MyDebug.LOG )
             Log.d(TAG, "updateGalleryIcon: " + thumbnail);
