@@ -1,0 +1,104 @@
+package net.sourceforge.opencamera.ui.m3
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+
+enum class CameraMode(val label: String) {
+    PHOTO("Foto"),
+    PRO("Pro"),
+    VIDEO("Video"),
+}
+
+enum class ProParameter(val shortLabel: String) {
+    ISO("ISO"),
+    SHUTTER("S"),
+    FOCUS("MF"),
+    WB("WB"),
+    EV("EV"),
+}
+
+enum class RawCaptureMode(val label: String) {
+    OFF("JPG"),
+    JPEG_AND_DNG("RAW+JPG"),
+    DNG_ONLY("RAW"),
+}
+
+@Immutable
+data class CameraUiState(
+    val cameraReady: Boolean = false,
+    val selectedMode: CameraMode = CameraMode.PHOTO,
+    val activeProParameter: ProParameter = ProParameter.ISO,
+    val isQuickSettingsOpen: Boolean = false,
+    val isHudVisible: Boolean = true,
+
+    // Hardware & mode capabilities
+    val hasMultipleCameras: Boolean = false,
+    val isFrontCamera: Boolean = false,
+    val supportsFlash: Boolean = false,
+    val currentFlashValue: String = "flash_off",
+    val supportedFlashValues: List<String> = emptyList(),
+    val supportsRaw: Boolean = false,
+    val rawMode: RawCaptureMode = RawCaptureMode.OFF,
+
+    // Capture / video / timer state
+    val isRecording: Boolean = false,
+    val isRecordingPaused: Boolean = false,
+    val recordingDurationMs: Long = 0L,
+    val isTimerActive: Boolean = false,
+    val timerRemainingSeconds: Long = 0L,
+    val timerPrefSeconds: Long = 0L,
+    val isCapturing: Boolean = false,
+    val isQueueFull: Boolean = false,
+    val isSavingImage: Boolean = false,
+
+    // Zoom
+    val supportsZoom: Boolean = false,
+    val zoomIndex: Int = 0,
+    val maxZoomIndex: Int = 0,
+    val zoomRatio: Float = 1.0f,
+    val minZoomRatio: Float = 1.0f,
+    val maxZoomRatio: Float = 1.0f,
+
+    // Live telemetry
+    val liveIso: Int? = null,
+    val liveExposureTimeNs: Long? = null,
+
+    // Pro manual controls
+    val supportsIsoRange: Boolean = false,
+    val isManualIso: Boolean = false,
+    val manualIso: Int = 100,
+    val minIso: Int = 100,
+    val maxIso: Int = 3200,
+
+    val supportsExposureTime: Boolean = false,
+    val manualExposureTimeNs: Long = 10_000_000L,
+    val minExposureTimeNs: Long = 100_000L,
+    val maxExposureTimeNs: Long = 1_000_000_000L,
+
+    val supportsManualFocus: Boolean = false,
+    val isManualFocus: Boolean = false,
+    val focusDistance: Float = 0f,
+    val minFocusDistance: Float = 0f,
+
+    val supportsExposureComp: Boolean = false,
+    val exposureComp: Int = 0,
+    val minExposureComp: Int = 0,
+    val maxExposureComp: Int = 0,
+    val exposureStep: Float = 0.33f,
+
+    val supportsManualWb: Boolean = false,
+    val isManualWb: Boolean = false,
+    val wbTemperature: Int = 5500,
+    val minWbTemp: Int = 2000,
+    val maxWbTemp: Int = 10000,
+
+    // Quick settings toggles
+    val isGridEnabled: Boolean = false,
+    val isFocusPeakingEnabled: Boolean = false,
+    val supportsFocusPeaking: Boolean = false,
+    val isAutoLevelEnabled: Boolean = false,
+    val supportsAutoLevel: Boolean = false,
+
+    // Gallery preview
+    val galleryThumbnail: ImageBitmap? = null,
+)

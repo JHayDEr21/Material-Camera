@@ -1,0 +1,44 @@
+name: Build & Publish APK Release
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Gradle con caché
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Dar permisos a gradlew
+        run: chmod +x gradlew
+
+      - name: Compilar APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Renombrar APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk OpenCamera-M3-b${{ github.run_number }}.apk
+
+      - name: Publicar en GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "Open Camera M3 - Build #${{ github.run_number }}"
+          generate_release_notes: true
+          files: OpenCamera-M3-b${{ github.run_number }}.apk
