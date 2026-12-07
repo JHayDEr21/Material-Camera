@@ -166,7 +166,7 @@ fun CameraScreen(
                 }
 
                 // Cuenta regresiva centrada
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = state.isTimerActive && state.timerRemainingSeconds > 0L,
                     enter = fadeIn(),
                     exit = fadeOut(),
