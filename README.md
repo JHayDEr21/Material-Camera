@@ -1,4 +1,5 @@
-# Open Camera M3
+# Material Camera
+
 
 Fork moderno de **Open Camera** rediseñado bajo la especificación oficial de **Material Design 3 (Material You)** en **Jetpack Compose**, manteniendo intacto el motor nativo de cámara (**Camera2 API**, controles manuales y captura **RAW/DNG**).
 
