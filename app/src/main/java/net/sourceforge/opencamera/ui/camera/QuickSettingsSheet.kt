@@ -6,49 +6,53 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.FlashAuto
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.HdrOn
 import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.RawOn
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.sourceforge.opencamera.ui.theme.tabular
 
+/** Hoja modal de Ajustes Rapidos estilo Pixel Camera (Mosaico + Segmentos M3). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun QuickSettingsSheetContent(
     state: CameraUiState,
-    onSelectAspectRatio: (AspectRatioOption) -> Unit,
-    onSelectTimer: (Long) -> Unit,
-    onCycleRaw: () -> Unit,
+    onCycleFlash: () -> Unit,
     onToggleHdr: () -> Unit,
+    onCycleRaw: () -> Unit,
     onToggleGrid: (Boolean) -> Unit,
     onToggleHorizonLevel: (Boolean) -> Unit,
     onToggleHistogram: (Boolean) -> Unit,
     onToggleFocusPeaking: (Boolean) -> Unit,
-    onToggleAutoLevel: (Boolean) -> Unit,
+    onSelectAspectRatio: (AspectRatioOption) -> Unit,
+    onSelectTimer: (Long) -> Unit,
     onOpenFullSettings: () -> Unit,
 ) {
     val aspectOptions = AspectRatioOption.entries
@@ -60,18 +64,105 @@ internal fun QuickSettingsSheetContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Ajustes rapidos",
+            text = if (state.isVideoMode) "Ajustes de video" else "Ajustes de foto",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
 
-        if (state.selectedMode != CameraMode.VIDEO) {
+        // Cuadricula superior de mosaicos tipo Pixel Camera
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            maxItemsInEachRow = 4,
+        ) {
+            if (state.supportsFlash) {
+                val flashActive = state.currentFlashValue != "flash_off"
+                val flashLabel = when (state.currentFlashValue) {
+                    "flash_auto" -> "Auto"
+                    "flash_on", "flash_frontscreen_on" -> "Activo"
+                    "flash_torch", "flash_frontscreen_torch" -> "Linterna"
+                    else -> "Flash"
+                }
+                val flashIcon = when (state.currentFlashValue) {
+                    "flash_auto" -> Icons.Rounded.FlashAuto
+                    "flash_on", "flash_frontscreen_on" -> Icons.Rounded.FlashOn
+                    "flash_torch", "flash_frontscreen_torch" -> Icons.Rounded.FlashlightOn
+                    else -> Icons.Rounded.FlashOff
+                }
+                QuickMosaicTile(
+                    label = flashLabel,
+                    icon = flashIcon,
+                    selected = flashActive,
+                    onClick = onCycleFlash,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (state.supportsHdr && !state.isVideoMode) {
+                QuickMosaicTile(
+                    label = "HDR",
+                    icon = Icons.Rounded.HdrOn,
+                    selected = state.isHdrEnabled,
+                    onClick = onToggleHdr,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (state.supportsRaw && !state.isVideoMode) {
+                QuickMosaicTile(
+                    label = state.rawMode.label,
+                    icon = Icons.Rounded.RawOn,
+                    selected = state.rawMode != RawCaptureMode.OFF,
+                    onClick = onCycleRaw,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            QuickMosaicTile(
+                label = "Cuadrícula",
+                icon = Icons.Rounded.GridOn,
+                selected = state.isGridEnabled,
+                onClick = { onToggleGrid(!state.isGridEnabled) },
+                modifier = Modifier.weight(1f),
+            )
+
+            QuickMosaicTile(
+                label = "Nivel",
+                icon = Icons.Rounded.HorizontalRule,
+                selected = state.isHorizonLevelEnabled,
+                onClick = { onToggleHorizonLevel(!state.isHorizonLevelEnabled) },
+                modifier = Modifier.weight(1f),
+            )
+
+            if (state.supportsHistogram) {
+                QuickMosaicTile(
+                    label = "Histograma",
+                    icon = Icons.Rounded.BarChart,
+                    selected = state.isHistogramEnabled,
+                    onClick = { onToggleHistogram(!state.isHistogramEnabled) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (state.supportsFocusPeaking) {
+                QuickMosaicTile(
+                    label = "Peaking",
+                    icon = Icons.Rounded.CenterFocusStrong,
+                    selected = state.isFocusPeakingEnabled,
+                    onClick = { onToggleFocusPeaking(!state.isFocusPeakingEnabled) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        if (!state.isVideoMode) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Relacion de aspecto",
+                    text = "Relación de aspecto",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -116,114 +207,64 @@ internal fun QuickSettingsSheetContent(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        FilledTonalButton(
+            onClick = onOpenFullSettings,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 8.dp),
+            )
             Text(
-                text = "Asistentes de visor",
+                text = "Más ajustes de cámara",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                FilterChip(
-                    selected = state.isGridEnabled,
-                    onClick = { onToggleGrid(!state.isGridEnabled) },
-                    label = { Text("Cuadricula 3x3") },
-                    leadingIcon = { Icon(Icons.Rounded.GridOn, contentDescription = null) },
-                )
-                FilterChip(
-                    selected = state.isHorizonLevelEnabled,
-                    onClick = { onToggleHorizonLevel(!state.isHorizonLevelEnabled) },
-                    label = { Text("Nivel horizonte") },
-                    leadingIcon = { Icon(Icons.Rounded.HorizontalRule, contentDescription = null) },
-                )
-                if (state.supportsHistogram) {
-                    FilterChip(
-                        selected = state.isHistogramEnabled,
-                        onClick = { onToggleHistogram(!state.isHistogramEnabled) },
-                        label = { Text("Histograma") },
-                        leadingIcon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
-                    )
-                }
-                if (state.supportsFocusPeaking) {
-                    FilterChip(
-                        selected = state.isFocusPeakingEnabled,
-                        onClick = { onToggleFocusPeaking(!state.isFocusPeakingEnabled) },
-                        label = { Text("Focus Peaking") },
-                        leadingIcon = { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null) },
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        if (state.supportsHdr && state.selectedMode != CameraMode.VIDEO) {
-            ListItem(
-                headlineContent = { Text("HDR automatico") },
-                supportingContent = { Text("Combina exposiciones para mayor rango dinamico") },
-                leadingContent = { Icon(Icons.Rounded.HdrOn, contentDescription = null) },
-                trailingContent = {
-                    Switch(
-                        checked = state.isHdrEnabled,
-                        onCheckedChange = { onToggleHdr() },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
             )
         }
+    }
+}
 
-        if (state.supportsRaw && state.selectedMode != CameraMode.VIDEO) {
-            ListItem(
-                headlineContent = { Text("Formato de captura") },
-                supportingContent = { Text("Actual: ${state.rawMode.label}") },
-                leadingContent = { Icon(Icons.Rounded.RawOn, contentDescription = null) },
-                trailingContent = {
-                    AssistChip(
-                        onClick = onCycleRaw,
-                        label = { Text(state.rawMode.label) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
+@Composable
+private fun QuickMosaicTile(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-
-        if (state.supportsAutoLevel) {
-            ListItem(
-                headlineContent = { Text("Nivelado automatico") },
-                supportingContent = { Text("Corrige inclinacion al guardar la foto") },
-                leadingContent = { Icon(Icons.Rounded.ScreenRotation, contentDescription = null) },
-                trailingContent = {
-                    Switch(
-                        checked = state.isAutoLevelEnabled,
-                        onCheckedChange = onToggleAutoLevel,
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        ListItem(
-            headlineContent = { Text("Preferencias completas del sistema") },
-            supportingContent = { Text("Video, audio, almacenamiento y Camera2") },
-            leadingContent = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-            trailingContent = {
-                FilledTonalIconButton(onClick = onOpenFullSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Abrir preferencias completas")
-                }
-            },
-            colors = ListItemDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        )
     }
 }

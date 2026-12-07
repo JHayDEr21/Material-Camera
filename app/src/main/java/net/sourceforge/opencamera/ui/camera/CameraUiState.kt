@@ -3,24 +3,26 @@ package net.sourceforge.opencamera.ui.camera
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 
-enum class CameraMode(val label: String) {
-    PHOTO("FOTO"),
-    PRO("PRO"),
-    VIDEO("VIDEO"),
+enum class PixelCameraMode(val label: String) {
+    PORTRAIT("Retrato"),
+    PHOTO("Foto"),
+    PRO("Pro"),
+    NIGHT("Noche"),
+    PANORAMA("Panorámica"),
 }
 
 enum class ProParameter(val shortLabel: String) {
+    EV("Brillo"),
     ISO("ISO"),
-    SHUTTER("S"),
-    FOCUS("MF"),
+    SHUTTER("Obturación"),
+    FOCUS("Enfoque"),
     WB("WB"),
-    EV("EV"),
 }
 
-enum class RawCaptureMode(val label: String) {
-    OFF("JPG"),
-    JPEG_AND_DNG("RAW+JPG"),
-    DNG_ONLY("RAW"),
+enum class RawCaptureMode(val label: String, val prefValue: String) {
+    OFF("JPG", "preference_raw_no"),
+    JPEG_AND_DNG("RAW+JPG", "preference_raw_yes"),
+    DNG_ONLY("RAW", "preference_raw_only"),
 }
 
 enum class AspectRatioOption(val label: String) {
@@ -37,10 +39,14 @@ data class CameraUiState(
     val demoZoom: Float = 1f,
     val demoKelvin: Int = 5500,
     val demoFlashPulse: Int = 0,
-    val selectedMode: CameraMode = CameraMode.PHOTO,
-    val activeProParameter: ProParameter = ProParameter.ISO,
+
+    // Modos y bandejas Pixel Camera 9
+    val isVideoMode: Boolean = false,
+    val selectedPixelMode: PixelCameraMode = PixelCameraMode.PHOTO,
+    val isProTrayVisible: Boolean = false,
+    val activeProParameter: ProParameter = ProParameter.EV,
     val isQuickSettingsOpen: Boolean = false,
-    val isZoomExpanded: Boolean = false,
+    val isFullSettingsOpen: Boolean = false,
 
     // Hardware y capacidades
     val hasMultipleCameras: Boolean = false,
@@ -105,7 +111,7 @@ data class CameraUiState(
     val minWbTemp: Int = 2000,
     val maxWbTemp: Int = 10000,
 
-    // Ajustes rapidos en hoja modal
+    // Ajustes rapidos (ModalBottomSheet)
     val isGridEnabled: Boolean = false,
     val isHorizonLevelEnabled: Boolean = false,
     val isHistogramEnabled: Boolean = false,
@@ -114,6 +120,17 @@ data class CameraUiState(
     val supportsFocusPeaking: Boolean = false,
     val isAutoLevelEnabled: Boolean = false,
     val supportsAutoLevel: Boolean = false,
+
+    // Ajustes completos (FullSettingsScreen)
+    val supportsCamera2: Boolean = true,
+    val useCamera2Api: Boolean = true,
+    val shutterSoundEnabled: Boolean = true,
+    val jpegQuality: Int = 90,
+    val gridModeValue: String = "preference_grid_none",
+    val videoQualityValue: String = "",
+    val videoQualityOptions: List<Pair<String, String>> = emptyList(),
+    val videoFpsValue: String = "default",
+    val recordAudioEnabled: Boolean = true,
 
     // Miniatura de galeria
     val galleryThumbnail: ImageBitmap? = null,

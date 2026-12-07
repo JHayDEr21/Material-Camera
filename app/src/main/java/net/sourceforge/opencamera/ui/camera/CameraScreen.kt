@@ -1,5 +1,6 @@
 package net.sourceforge.opencamera.ui.camera
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,20 +8,21 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -40,10 +42,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -55,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import net.sourceforge.opencamera.R
+import net.sourceforge.opencamera.ui.settings.FullSettingsScreen
 import net.sourceforge.opencamera.ui.theme.tabular
 import kotlin.math.abs
 import kotlin.math.pow
@@ -68,173 +78,162 @@ fun CameraScreen(
     val state by bridge.uiState.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Visor simulado interactivo para pruebas de UI en Waydroid / emuladores sin sensor
-        if (state.isDemoMode) {
-            DemoViewfinderLayer(
-                state = state,
-                onPinchZoom = bridge::onDemoPinchZoom,
-                modifier = Modifier.fillMaxSize(),
-            )
+    BackHandler(enabled = state.isFullSettingsOpen || state.isProTrayVisible) {
+        if (state.isFullSettingsOpen) {
+            bridge.onCloseFullSettings()
+        } else if (state.isProTrayVisible) {
+            bridge.onToggleProTray()
         }
+    }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        ) {
-            // Barra superior + telemetria en vivo
-            Column(
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Bisel superior OLED negro puro con barra minimalista
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .background(Color.Black)
+                    .statusBarsPadding(),
             ) {
-                TopActionBar(
+                PixelTopBar(
                     state = state,
-                    onCycleFlash = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        bridge.onCycleFlash()
-                    },
-                    onCycleTimer = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        bridge.onCycleTimer()
-                    },
-                    onToggleHdr = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        bridge.onToggleHdr()
-                    },
-                    onCycleRaw = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        bridge.onCycleRaw()
-                    },
                     onOpenQuickSettings = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         bridge.onToggleQuickSettings(true)
                     },
-                )
-
-                LiveTelemetryBar(state = state)
-
-                if (state.isRecording) {
-                    RecordingStatusPill(
-                        durationMs = state.recordingDurationMs,
-                        isPaused = state.isRecordingPaused,
-                    )
-                }
-            }
-
-            // Boton discreto de respaldo si la camara aun no abre o pantalla negra
-            if (!state.cameraReady && !state.isDemoMode) {
-                AssistChip(
-                    onClick = bridge::enableDemoMode,
-                    label = {
-                        Text(
-                            text = "Demo UI",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                    onCycleFlash = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        bridge.onCycleFlash()
                     },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(top = 120.dp),
                 )
             }
 
-            // Cuenta regresiva centrada
-            AnimatedVisibility(
-                visible = state.isTimerActive && state.timerRemainingSeconds > 0L,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.Center),
+            // Visor central encuadrado con esquinas redondeadas de 28.dp (MaterialTheme.shapes.extraLarge)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(
+                        if (state.isDemoMode) {
+                            Modifier
+                                .background(Color.Black)
+                                .clip(MaterialTheme.shapes.extraLarge)
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                ) {
-                    Text(
-                        text = state.timerRemainingSeconds.toString(),
-                        style = MaterialTheme.typography.headlineLarge.tabular(),
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 20.dp),
+                if (state.isDemoMode) {
+                    DemoViewfinderLayer(
+                        state = state,
+                        onPinchZoom = bridge::onDemoPinchZoom,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    // Recorta visualmente el visor de hardware en negro OLED sin tapar el centro
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cornerPx = 28.dp.toPx()
+                        val maskPath = Path().apply {
+                            fillType = PathFillType.EvenOdd
+                            addRect(Rect(0f, 0f, size.width, size.height))
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(0f, 0f, size.width, size.height),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                ),
+                            )
+                        }
+                        drawPath(path = maskPath, color = Color.Black)
+                    }
+                }
+
+                // Fallback discreto si la camara aun no abre
+                if (!state.cameraReady && !state.isDemoMode) {
+                    AssistChip(
+                        onClick = bridge::enableDemoMode,
+                        label = {
+                            Text(
+                                text = "Demo UI",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
-            }
 
-            // Dock inferior: panel Pro, capsula de zoom, selector de modos y obturador
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+                // Cuenta regresiva centrada
                 AnimatedVisibility(
-                    visible = state.selectedMode == CameraMode.PRO && !state.isRecording,
+                    visible = state.isTimerActive && state.timerRemainingSeconds > 0L,
                     enter = fadeIn(),
                     exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.Center),
                 ) {
-                    ProManualControlsPanel(
-                        state = state,
-                        onSelectParameter = bridge::onSelectProParameter,
-                        onToggleManualIso = bridge::onToggleManualIso,
-                        onIsoFractionChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onIsoFractionChange(it)
-                        },
-                        onExposureTimeFractionChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onExposureTimeFractionChange(it)
-                        },
-                        onToggleManualFocus = bridge::onToggleManualFocus,
-                        onFocusDistanceFractionChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onFocusDistanceFractionChange(it)
-                        },
-                        onExposureCompChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onExposureCompChange(it)
-                        },
-                        onToggleManualWb = bridge::onToggleManualWb,
-                        onWbTempChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onWbTempChange(it)
-                        },
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Text(
+                            text = state.timerRemainingSeconds.toString(),
+                            style = MaterialTheme.typography.headlineLarge.tabular(),
+                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 20.dp),
+                        )
+                    }
                 }
 
-                if (state.supportsZoom && state.maxZoomIndex > 0) {
-                    ZoomCapsule(
-                        state = state,
-                        onToggleExpanded = bridge::onToggleZoomExpanded,
-                        onZoomIndexChange = { index ->
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onZoomIndexChange(index)
-                        },
-                        onZoomRatioStep = { ratio ->
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onZoomRatioStep(ratio)
-                        },
-                    )
-                }
+                // Zona inferior despejada dentro del visor: Capsula de Zoom + Bandeja Pro (cuando este activa)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (state.supportsZoom && state.maxZoomIndex > 0) {
+                        PixelZoomCapsule(
+                            state = state,
+                            onZoomRatioStep = { ratio ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                bridge.onZoomRatioStep(ratio)
+                            },
+                            modifier = Modifier.padding(
+                                bottom = if (state.isProTrayVisible && !state.isRecording) 8.dp else 16.dp,
+                            ),
+                        )
+                    }
 
-                if (!state.isRecording) {
-                    CameraModeSelector(
-                        selectedMode = state.selectedMode,
-                        onSelectMode = { mode ->
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            bridge.onSelectMode(mode)
-                        },
-                    )
+                    AnimatedVisibility(
+                        visible = state.isProTrayVisible && !state.isRecording && !state.isVideoMode,
+                        enter = fadeIn() + slideInVertically { it / 2 },
+                        exit = fadeOut() + slideOutVertically { it / 2 },
+                    ) {
+                        PixelProTray(
+                            state = state,
+                            onSelectParameter = bridge::onSelectProParameter,
+                            onToggleManualIso = bridge::onToggleManualIso,
+                            onIsoFractionChange = bridge::onIsoFractionChange,
+                            onExposureTimeFractionChange = bridge::onExposureTimeFractionChange,
+                            onToggleManualFocus = bridge::onToggleManualFocus,
+                            onFocusDistanceFractionChange = bridge::onFocusDistanceFractionChange,
+                            onExposureCompChange = bridge::onExposureCompChange,
+                            onToggleManualWb = bridge::onToggleManualWb,
+                            onWbTempChange = bridge::onWbTempChange,
+                        )
+                    }
                 }
+            }
 
-                BottomCaptureBar(
+            // Dock inferior OLED negro puro de 3 niveles (Firma Pixel Camera 9)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black)
+                    .navigationBarsPadding(),
+            ) {
+                PixelBottomDock(
                     state = state,
                     onGalleryClick = bridge::onOpenGallery,
                     onShutterClick = {
@@ -249,36 +248,62 @@ fun CameraScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         bridge.onSwitchCamera()
                     },
+                    onSelectPixelMode = { mode ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        bridge.onSelectPixelMode(mode)
+                    },
+                    onToggleVideoMode = { video ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        bridge.onToggleVideoMode(video)
+                    },
+                    onOpenQuickSettings = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        bridge.onToggleQuickSettings(true)
+                    },
+                    onToggleProTray = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        bridge.onToggleProTray()
+                    },
                 )
             }
+        }
 
-            // Hoja modal de ajustes rapidos Material 3
-            if (state.isQuickSettingsOpen) {
-                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                ModalBottomSheet(
-                    onDismissRequest = { bridge.onToggleQuickSettings(false) },
-                    sheetState = sheetState,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    QuickSettingsSheetContent(
-                        state = state,
-                        onSelectAspectRatio = bridge::onSelectAspectRatio,
-                        onSelectTimer = bridge::onSelectTimerSeconds,
-                        onCycleRaw = bridge::onCycleRaw,
-                        onToggleHdr = bridge::onToggleHdr,
-                        onToggleGrid = bridge::onToggleGrid,
-                        onToggleHorizonLevel = bridge::onToggleHorizonLevel,
-                        onToggleHistogram = bridge::onToggleHistogram,
-                        onToggleFocusPeaking = bridge::onToggleFocusPeaking,
-                        onToggleAutoLevel = bridge::onToggleAutoLevel,
-                        onOpenFullSettings = {
-                            bridge.onToggleQuickSettings(false)
-                            bridge.onOpenSettings()
-                        },
-                    )
-                }
+        // Hoja modal de ajustes rapidos Material 3 (Pixel Camera)
+        if (state.isQuickSettingsOpen) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { bridge.onToggleQuickSettings(false) },
+                sheetState = sheetState,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                QuickSettingsSheetContent(
+                    state = state,
+                    onCycleFlash = bridge::onCycleFlash,
+                    onToggleHdr = bridge::onToggleHdr,
+                    onCycleRaw = bridge::onCycleRaw,
+                    onToggleGrid = bridge::onToggleGrid,
+                    onToggleHorizonLevel = bridge::onToggleHorizonLevel,
+                    onToggleHistogram = bridge::onToggleHistogram,
+                    onToggleFocusPeaking = bridge::onToggleFocusPeaking,
+                    onSelectAspectRatio = bridge::onSelectAspectRatio,
+                    onSelectTimer = bridge::onSelectTimerSeconds,
+                    onOpenFullSettings = bridge::onOpenFullSettings,
+                )
             }
+        }
+
+        // Pantalla completa de ajustes en Jetpack Compose Material 3
+        AnimatedVisibility(
+            visible = state.isFullSettingsOpen,
+            enter = fadeIn() + slideInVertically { it / 8 },
+            exit = fadeOut() + slideOutVertically { it / 8 },
+        ) {
+            FullSettingsScreen(
+                state = state,
+                bridge = bridge,
+                onBack = bridge::onCloseFullSettings,
+            )
         }
     }
 }
@@ -290,7 +315,7 @@ private fun DemoViewfinderLayer(
     modifier: Modifier = Modifier,
 ) {
     val animatedScale by animateFloatAsState(
-        targetValue = state.demoZoom.coerceIn(0.6f, 4.0f),
+        targetValue = state.demoZoom.coerceIn(0.6f, 5.0f),
         label = "demoZoomScale",
     )
     val animatedEv by animateFloatAsState(
@@ -323,7 +348,7 @@ private fun DemoViewfinderLayer(
         buildDemoColorMatrix(exposureEv = animatedEv, kelvin = animatedKelvin)
     }
     val focusBlurDp = if (state.isManualFocus) {
-        (abs(state.focusDistance - 2.0f) * 0.6f).coerceIn(0f, 6f).dp
+        (abs(state.focusDistance - 2.0f) * 0.6f).coerceIn(0f, 6.dp.value).dp
     } else {
         0.dp
     }
@@ -358,14 +383,16 @@ private fun DemoViewfinderLayer(
                     tapFocusPoint = offset
                 }
             },
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = Color.Black,
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = frameModifier.clipToBounds(),
+                modifier = frameModifier
+                    .clip(MaterialTheme.shapes.extraLarge)
+                    .clipToBounds(),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.demo_camera_feed),
@@ -381,7 +408,6 @@ private fun DemoViewfinderLayer(
                         .then(if (focusBlurDp > 0.dp) Modifier.blur(focusBlurDp) else Modifier),
                 )
 
-                // Asistentes visuales simulados (cuadricula 3x3 y nivel de horizonte)
                 if (state.isGridEnabled || state.isHorizonLevelEnabled) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         if (state.isGridEnabled) {
@@ -406,7 +432,6 @@ private fun DemoViewfinderLayer(
                 }
             }
 
-            // Anillo de enfoque al tocar el visor demo
             tapFocusPoint?.let { point ->
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
@@ -418,7 +443,6 @@ private fun DemoViewfinderLayer(
                 }
             }
 
-            // Destello de captura / flash
             if (flashAlpha.value > 0.01f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRect(color = flashOverlayColor.copy(alpha = flashAlpha.value))

@@ -2653,6 +2653,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     public void openSettings() {
         if( MyDebug.LOG )
             Log.d(TAG, "openSettings");
+        if( cameraUiBridge != null ) {
+            cameraUiBridge.onOpenFullSettings();
+            return;
+        }
         closePopup(); // important to close the popup to avoid confusing with back button callbacks
         preview.cancelTimer(); // best to cancel any timer, in case we take a photo while settings window is open, or when changing settings
         preview.cancelRepeat(); // similarly cancel the auto-repeat mode!

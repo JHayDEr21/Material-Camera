@@ -1,10 +1,12 @@
 package net.sourceforge.opencamera.ui.camera
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
@@ -21,429 +24,272 @@ import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.FlashlightOn
-import androidx.compose.material.icons.rounded.HdrOn
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.PanoramaHorizontal
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RawOn
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import net.sourceforge.opencamera.ui.theme.tabular
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Barra superior minimalista sobre el bisel negro superior (estilo Pixel Camera). */
 @Composable
-internal fun TopActionBar(
+internal fun PixelTopBar(
     state: CameraUiState,
-    onCycleFlash: () -> Unit,
-    onCycleTimer: () -> Unit,
-    onToggleHdr: () -> Unit,
-    onCycleRaw: () -> Unit,
     onOpenQuickSettings: () -> Unit,
+    onCycleFlash: () -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // Izquierda: insignia compacta de relacion de aspecto + tags diminutos RAW/HDR
+        Surface(
+            onClick = onOpenQuickSettings,
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (state.supportsFlash) {
-                    FilledTonalIconButton(
-                        onClick = onCycleFlash,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = if (state.currentFlashValue != "flash_off") {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                            contentColor = if (state.currentFlashValue != "flash_off") {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = flashIconFor(state.currentFlashValue),
-                            contentDescription = "Flash",
-                        )
-                    }
+                Text(
+                    text = state.selectedAspectRatio.label,
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                )
+                if (state.supportsRaw && state.rawMode != RawCaptureMode.OFF && !state.isVideoMode) {
+                    Text(
+                        text = state.rawMode.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
+                if (state.supportsHdr && state.isHdrEnabled && !state.isVideoMode) {
+                    Text(
+                        text = "HDR",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                if (state.timerPrefSeconds > 0L) {
+                    Text(
+                        text = "${state.timerPrefSeconds}s",
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+            }
+        }
 
-                IconToggleButton(
-                    checked = state.timerPrefSeconds > 0L,
-                    onCheckedChange = { onCycleTimer() },
+        // Centro opcional: duracion en vivo solo cuando graba video
+        if (state.isRecording) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (state.isRecordingPaused) {
+                                    MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            ),
+                    )
+                    Text(
+                        text = formatDuration(state.recordingDurationMs),
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                    )
+                }
+            }
+        }
+
+        // Derecha: indicador discreto DEMO + Flash rapido compacto
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.isDemoMode) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                ) {
+                    Text(
+                        text = "DEMO",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (state.supportsFlash) {
+                IconButton(
+                    onClick = onCycleFlash,
+                    modifier = Modifier.size(38.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "Temporizador",
-                        tint = if (state.timerPrefSeconds > 0L) {
+                        imageVector = flashIconFor(state.currentFlashValue),
+                        contentDescription = "Flash",
+                        tint = if (state.currentFlashValue != "flash_off") {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                 }
-
-                if (state.supportsHdr && state.selectedMode != CameraMode.VIDEO) {
-                    IconToggleButton(
-                        checked = state.isHdrEnabled,
-                        onCheckedChange = { onToggleHdr() },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.HdrOn,
-                            contentDescription = "HDR",
-                            tint = if (state.isHdrEnabled) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
-
-                if (state.supportsRaw && state.selectedMode != CameraMode.VIDEO) {
-                    FilledTonalIconButton(
-                        onClick = onCycleRaw,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = if (state.rawMode != RawCaptureMode.OFF) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                            contentColor = if (state.rawMode != RawCaptureMode.OFF) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RawOn,
-                            contentDescription = "RAW",
-                        )
-                    }
-                }
-            }
-
-            FilledTonalIconButton(
-                onClick = onOpenQuickSettings,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Ajustes",
-                )
             }
         }
     }
 }
 
+/** Capsula flotante de Zoom estilo Pixel (.6x / 1x / 2x / 5x) con lente activo resaltado. */
 @Composable
-internal fun LiveTelemetryBar(state: CameraUiState) {
-    val isoDisplay = state.liveIso ?: if (state.isManualIso) state.manualIso else null
-    val shutterDisplay = state.liveExposureTimeNs ?: if (state.isManualIso) state.manualExposureTimeNs else null
-    val hasBadges = isoDisplay != null ||
-        shutterDisplay != null ||
-        state.isDemoMode ||
-        state.timerPrefSeconds > 0L ||
-        (state.supportsHdr && state.isHdrEnabled) ||
-        (state.supportsRaw && state.rawMode != RawCaptureMode.OFF)
-
-    if (!hasBadges) return
-
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.isDemoMode) {
-                Text(
-                    text = "DEMO",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            if (isoDisplay != null) {
-                Text(
-                    text = "ISO $isoDisplay",
-                    style = MaterialTheme.typography.labelMedium.tabular(),
-                    color = if (state.isManualIso) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            if (shutterDisplay != null) {
-                Text(
-                    text = formatShutterSpeed(shutterDisplay),
-                    style = MaterialTheme.typography.labelMedium.tabular(),
-                    color = if (state.isManualIso) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            if (state.supportsHdr && state.isHdrEnabled && state.selectedMode != CameraMode.VIDEO) {
-                Text(
-                    text = "HDR",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            if (state.supportsRaw && state.rawMode != RawCaptureMode.OFF && state.selectedMode != CameraMode.VIDEO) {
-                Text(
-                    text = state.rawMode.label,
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            if (state.timerPrefSeconds > 0L) {
-                Text(
-                    text = "${state.timerPrefSeconds}s",
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun RecordingStatusPill(
-    durationMs: Long,
-    isPaused: Boolean,
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Surface(
-                modifier = Modifier.size(8.dp),
-                shape = CircleShape,
-                color = if (isPaused) {
-                    MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f)
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-            ) {}
-            Text(
-                text = formatDuration(durationMs),
-                style = MaterialTheme.typography.labelLarge.tabular(),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun ZoomCapsule(
+internal fun PixelZoomCapsule(
     state: CameraUiState,
-    onToggleExpanded: () -> Unit,
-    onZoomIndexChange: (Int) -> Unit,
     onZoomRatioStep: (Float) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val quickSteps = buildList {
+    val steps = buildList {
         if (state.minZoomRatio <= 0.65f || state.isDemoMode) add(0.6f)
         add(1.0f)
-        if (state.maxZoomRatio >= 2.0f) add(2.0f)
+        if (state.maxZoomRatio >= 2.0f || state.isDemoMode) add(2.0f)
+        if (state.maxZoomRatio >= 4.8f || state.isDemoMode) add(5.0f)
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f),
     ) {
-        AnimatedVisibility(visible = state.isZoomExpanded) {
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Slider(
-                        value = state.zoomIndex.toFloat(),
-                        onValueChange = { onZoomIndexChange(it.roundToInt()) },
-                        valueRange = 0f..state.maxZoomIndex.coerceAtLeast(1).toFloat(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                quickSteps.forEach { target ->
-                    val selected = kotlin.math.abs(state.zoomRatio - target) < 0.18f
-                    val labelText = if (target < 1.0f) {
-                        String.format(Locale.US, "%.1fx", target)
+            // Determinar cual paso es el mas cercano al zoom actual
+            val closestStep = steps.minByOrNull { abs(it - state.zoomRatio) } ?: 1.0f
+
+            steps.forEach { target ->
+                val isSelected = abs(target - closestStep) < 0.01f
+                val displayText = if (isSelected) {
+                    if (abs(state.zoomRatio - target) >= 0.15f) {
+                        String.format(Locale.US, "%.1fx", state.zoomRatio)
+                    } else if (target < 1.0f) {
+                        ".6x"
                     } else {
                         String.format(Locale.US, "%.0fx", target)
                     }
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onZoomRatioStep(target) },
-                        label = {
-                            Text(
-                                text = labelText,
-                                style = MaterialTheme.typography.labelSmall.tabular(),
-                            )
-                        },
-                    )
+                } else {
+                    if (target < 1.0f) ".6" else String.format(Locale.US, "%.0f", target)
                 }
-                IconToggleButton(
-                    checked = state.isZoomExpanded,
-                    onCheckedChange = { onToggleExpanded() },
+
+                Surface(
+                    onClick = { onZoomRatioStep(target) },
+                    shape = CircleShape,
+                    color = if (isSelected) Color.White else Color.Transparent,
+                    contentColor = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(34.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ZoomIn,
-                        contentDescription = "Deslizador de zoom",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = displayText,
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Dock inferior de 3 niveles (Firma Pixel Camera 9). */
 @Composable
-internal fun CameraModeSelector(
-    selectedMode: CameraMode,
-    onSelectMode: (CameraMode) -> Unit,
-) {
-    val modes = CameraMode.entries
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-    ) {
-        PrimaryTabRow(
-            selectedTabIndex = modes.indexOf(selectedMode),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.0f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            divider = {},
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            modes.forEach { mode ->
-                Tab(
-                    selected = mode == selectedMode,
-                    onClick = { onSelectMode(mode) },
-                    text = {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (mode == selectedMode) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun BottomCaptureBar(
+internal fun PixelBottomDock(
     state: CameraUiState,
     onGalleryClick: () -> Unit,
     onShutterClick: () -> Unit,
     onPauseVideoClick: () -> Unit,
     onSwitchCamera: () -> Unit,
+    onSelectPixelMode: (PixelCameraMode) -> Unit,
+    onToggleVideoMode: (Boolean) -> Unit,
+    onOpenQuickSettings: () -> Unit,
+    onToggleProTray: () -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Black)
+            .padding(top = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Nivel 1: Galeria (48.dp, 14.dp) + Obturador Pixel (76.dp) + Cambio camara (48.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 28.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (state.isRecording) {
                 FilledTonalIconButton(
                     onClick = onPauseVideoClick,
-                    modifier = Modifier.size(52.dp),
+                    modifier = Modifier.size(48.dp),
                     shape = CircleShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 ) {
                     Icon(
                         imageVector = if (state.isRecordingPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = if (state.isRecordingPaused) "Reanudar video" else "Pausar video",
+                        contentDescription = if (state.isRecordingPaused) "Reanudar" else "Pausar",
                     )
                 }
             } else {
-                FilledTonalIconButton(
+                Surface(
                     onClick = onGalleryClick,
-                    modifier = Modifier.size(52.dp),
-                    shape = CircleShape,
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     val thumb = state.galleryThumbnail
                     if (thumb != null) {
@@ -451,76 +297,35 @@ internal fun BottomCaptureBar(
                             bitmap = thumb,
                             contentDescription = "Galeria",
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = "Galeria",
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = "Galeria",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
 
-            val isVideoMode = state.selectedMode == CameraMode.VIDEO
-            val shutterContainerColor by animateColorAsState(
-                targetValue = when {
-                    state.isRecording -> MaterialTheme.colorScheme.error
-                    isVideoMode -> MaterialTheme.colorScheme.errorContainer
-                    else -> MaterialTheme.colorScheme.primaryContainer
-                },
-                label = "shutterContainer",
-            )
-            val shutterContentColor by animateColorAsState(
-                targetValue = when {
-                    state.isRecording -> MaterialTheme.colorScheme.onError
-                    isVideoMode -> MaterialTheme.colorScheme.onErrorContainer
-                    else -> MaterialTheme.colorScheme.onPrimaryContainer
-                },
-                label = "shutterContent",
-            )
-            val innerSize by animateDpAsState(
-                targetValue = if (isVideoMode && !state.isRecording) 28.dp else 58.dp,
-                label = "shutterInnerSize",
-            )
-
-            Surface(
+            PixelShutterButton(
+                state = state,
                 onClick = onShutterClick,
-                enabled = state.cameraReady && !state.isQueueFull,
-                shape = CircleShape,
-                color = shutterContainerColor,
-                contentColor = shutterContentColor,
-                border = BorderStroke(3.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.size(76.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (state.isRecording) {
-                        Icon(
-                            imageVector = Icons.Rounded.Stop,
-                            contentDescription = "Detener grabacion",
-                            modifier = Modifier.size(34.dp),
-                        )
-                    } else {
-                        Surface(
-                            modifier = Modifier.size(innerSize),
-                            shape = CircleShape,
-                            color = if (isVideoMode) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        ) {}
-                    }
-                }
-            }
+            )
 
             if (state.hasMultipleCameras && !state.isRecording) {
                 FilledTonalIconButton(
                     onClick = onSwitchCamera,
-                    modifier = Modifier.size(52.dp),
+                    modifier = Modifier.size(48.dp),
                     shape = CircleShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Cameraswitch,
@@ -528,7 +333,242 @@ internal fun BottomCaptureBar(
                     )
                 }
             } else {
-                Spacer(modifier = Modifier.size(52.dp))
+                Spacer(modifier = Modifier.size(48.dp))
+            }
+        }
+
+        // Nivel 2: Carrusel horizontal de modos (Retrato, Foto, Pro, Noche, Panoramica)
+        if (!state.isRecording) {
+            PixelModeCarousel(
+                selectedMode = state.selectedPixelMode,
+                isVideoMode = state.isVideoMode,
+                onSelectMode = onSelectPixelMode,
+            )
+        }
+
+        // Nivel 3: Barra inferior dividida de utilidades (Ajustes | Foto/Video | Tune Pro)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalIconButton(
+                onClick = onOpenQuickSettings,
+                enabled = !state.isRecording,
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Ajustes rapidos",
+                )
+            }
+
+            PixelPhotoVideoToggle(
+                isVideoMode = state.isVideoMode,
+                enabled = !state.isRecording,
+                onToggle = onToggleVideoMode,
+            )
+
+            FilledTonalIconButton(
+                onClick = onToggleProTray,
+                enabled = !state.isRecording && !state.isVideoMode,
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (state.isProTrayVisible) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (state.isProTrayVisible) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = "Controles Pro",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelShutterButton(
+    state: CameraUiState,
+    onClick: () -> Unit,
+) {
+    val innerSize by animateDpAsState(
+        targetValue = if (state.isRecording) 28.dp else 64.dp,
+        label = "pixelShutterSize",
+    )
+    val innerColor by animateColorAsState(
+        targetValue = when {
+            state.isRecording || state.isVideoMode -> MaterialTheme.colorScheme.error
+            else -> Color.White
+        },
+        label = "pixelShutterColor",
+    )
+
+    val centerIcon: ImageVector? = when {
+        state.isRecording || state.isVideoMode -> null
+        state.selectedPixelMode == PixelCameraMode.NIGHT -> Icons.Rounded.NightsStay
+        state.selectedPixelMode == PixelCameraMode.PANORAMA -> Icons.Rounded.PanoramaHorizontal
+        state.selectedPixelMode == PixelCameraMode.PRO -> Icons.Rounded.Tune
+        else -> null
+    }
+
+    Surface(
+        onClick = onClick,
+        enabled = state.cameraReady && !state.isQueueFull,
+        shape = CircleShape,
+        color = Color.Transparent,
+        border = BorderStroke(2.dp, Color.White),
+        modifier = Modifier.size(76.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Surface(
+                shape = if (state.isRecording) MaterialTheme.shapes.small else CircleShape,
+                color = innerColor,
+                modifier = Modifier.size(innerSize),
+            ) {
+                if (centerIcon != null) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = centerIcon,
+                            contentDescription = state.selectedPixelMode.label,
+                            tint = Color.Black,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelModeCarousel(
+    selectedMode: PixelCameraMode,
+    isVideoMode: Boolean,
+    onSelectMode: (PixelCameraMode) -> Unit,
+) {
+    val modes = PixelCameraMode.entries
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isVideoMode) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    text = "Video",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        } else {
+            modes.forEach { mode ->
+                val active = mode == selectedMode
+                Surface(
+                    onClick = { onSelectMode(mode) },
+                    shape = CircleShape,
+                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (active) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelPhotoVideoToggle(
+    isVideoMode: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (!isVideoMode) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                contentColor = if (!isVideoMode) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = enabled) { onToggle(false) },
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = "Modo Foto",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = if (isVideoMode) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                contentColor = if (isVideoMode) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = enabled) { onToggle(true) },
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Videocam,
+                        contentDescription = "Modo Video",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -542,7 +582,7 @@ private fun flashIconFor(flashValue: String): ImageVector = when (flashValue) {
 }
 
 internal fun formatShutterSpeed(exposureTimeNs: Long): String {
-    if (exposureTimeNs <= 0L) return "AUTO"
+    if (exposureTimeNs <= 0L) return "Auto"
     val seconds = exposureTimeNs / 1_000_000_000.0
     return if (seconds >= 1.0) {
         String.format(Locale.US, "%.1fs", seconds)
