@@ -464,7 +464,7 @@ internal fun PixelZoomCapsule(
                         )
                     }
 
-                    IconButton(
+                    FilledTonalIconButton(
                         onClick = { onSetRulerExpanded(false) },
                         modifier = Modifier.size(28.dp),
                     ) {

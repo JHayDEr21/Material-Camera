@@ -210,7 +210,7 @@ object CloudAiEnhancer {
                 }
             }
             val outputUrl = outputUrl(result.opt("output"))
-            saveEnhancedImage(context, sourceUri, URL(outputUrl))
+            saveEnhancedImage(context, sourceUri, outputUrl)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -331,7 +331,7 @@ object CloudAiEnhancer {
     }
 
     private fun saveEnhancedImage(context: Context, sourceUri: Uri, imageUrl: String): Uri {
-        val connection = (imageUrl.openConnection() as HttpURLConnection).apply {
+        val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
         }

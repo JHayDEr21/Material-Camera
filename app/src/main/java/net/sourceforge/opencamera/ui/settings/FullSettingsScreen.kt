@@ -895,24 +895,24 @@ fun FullSettingsScreen(
                         "conservando el motor nativo Camera2 API, soporte RAW/DNG y todas las preferencias originales.\n\n" +
                         "Créditos originales: Mark Harman (Open Camera, GPL-3.0).",
                 )
-                SettingsDialogKind.AI_PROVIDER -> SingleChoiceSettingsDialog(
-                    title = "Proveedor de IA",
-                    options = aiProviderOptions,
-                    selected = state.aiProvider,
-                    onSelect = { bridge.setAiProvider(it); activeDialog = null },
-                    onDismiss = { activeDialog = null },
-                )
-                SettingsDialogKind.AI_MODEL -> SingleChoiceSettingsDialog(
-                    title = "Modelo de restauración",
-                    options = aiModelOptions,
-                    selected = state.aiModel,
-                    onSelect = { bridge.setAiModel(it); activeDialog = null },
-                    onDismiss = { activeDialog = null },
-                )
             },
             confirmButton = {
                 TextButton(onClick = { activeDialog = null }) { Text("Cerrar") }
             },
+        )
+        SettingsDialogKind.AI_PROVIDER -> SingleChoiceSettingsDialog(
+            title = "Proveedor de IA",
+            options = aiProviderOptions,
+            selected = state.aiProvider,
+            onSelect = { bridge.setAiProvider(it); activeDialog = null },
+            onDismiss = { activeDialog = null },
+        )
+        SettingsDialogKind.AI_MODEL -> SingleChoiceSettingsDialog(
+            title = "Modelo de restauración",
+            options = aiModelOptions,
+            selected = state.aiModel,
+            onSelect = { bridge.setAiModel(it); activeDialog = null },
+            onDismiss = { activeDialog = null },
         )
         null -> Unit
     }

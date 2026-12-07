@@ -8446,17 +8446,25 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             this.use_preview_bitmap_full = use_preview_bitmap_full;
             recreatePreviewBitmap();
         }
+    }
 
-        public Bitmap previewBitmapForAi() {
+    public Bitmap previewBitmapForAi() {
+        View previewView = cameraSurface.getView();
+        if( !(previewView instanceof TextureView) || previewView.getWidth() <= 0 || previewView.getHeight() <= 0 )
+            return null;
+        TextureView textureView = (TextureView)previewView;
+        int maxSide = Math.max(textureView.getWidth(), textureView.getHeight());
+        float scale = Math.min(1.0f, 512.0f / (float)maxSide);
+        int width = Math.max(1, Math.round(textureView.getWidth() * scale));
+        int height = Math.max(1, Math.round(textureView.getHeight() * scale));
+        return textureView.getBitmap(width, height);
+    }
+
+    public void setPreviewRenderEffect(android.graphics.RenderEffect effect) {
+        if( android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S ) {
             View previewView = cameraSurface.getView();
-            if( !(previewView instanceof TextureView) || previewView.getWidth() <= 0 || previewView.getHeight() <= 0 )
-                return null;
-            TextureView textureView = (TextureView)previewView;
-            int maxSide = Math.max(textureView.getWidth(), textureView.getHeight());
-            float scale = Math.min(1.0f, 512.0f / (float)maxSide);
-            int width = Math.max(1, Math.round(textureView.getWidth() * scale));
-            int height = Math.max(1, Math.round(textureView.getHeight() * scale));
-            return textureView.getBitmap(width, height);
+            if( previewView != null )
+                previewView.setRenderEffect(effect);
         }
     }
 

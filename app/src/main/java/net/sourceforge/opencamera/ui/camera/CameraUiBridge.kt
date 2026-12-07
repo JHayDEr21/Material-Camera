@@ -711,7 +711,7 @@ class CameraUiBridge(
         val values = ColorProfileMatrices.valuesForName(profile.name) ?: return
         val colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(values))
         val effect = RenderEffect.createColorFilterEffect(colorFilter)
-        activity.getPreview()?.setRenderEffect(effect)
+        activity.getPreview()?.setPreviewRenderEffect(effect)
     }
 
     fun onQueueChanged(queueFull: Boolean) {
