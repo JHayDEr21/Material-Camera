@@ -42,12 +42,15 @@ import android.util.Log;
 import android.view.Display;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowMetrics;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.widget.Toolbar;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
@@ -763,9 +766,43 @@ public class MyPreferenceFragment extends PreferenceFragment implements OnShared
     public void onViewCreated(View view, Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        applyDarkM3Chrome(this, view, getString(R.string.action_settings));
         if( edge_to_edge_mode ) {
             handleEdgeToEdge(view);
         }
+    }
+
+    static void applyDarkM3Chrome(Fragment fragment, View view, CharSequence title) {
+        setBackground(fragment);
+        if( !(view instanceof LinearLayout) || fragment.getActivity() == null ) {
+            return;
+        }
+        LinearLayout root = (LinearLayout)view;
+        if( root.findViewWithTag("m3_pref_toolbar") != null ) {
+            return;
+        }
+        Toolbar toolbar = new Toolbar(fragment.getActivity());
+        toolbar.setTag("m3_pref_toolbar");
+        toolbar.setTitle(title);
+        toolbar.setTitleTextColor(Color.rgb(237, 224, 212));
+        toolbar.setBackgroundColor(Color.rgb(24, 18, 11));
+        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+        if( toolbar.getNavigationIcon() != null ) {
+            toolbar.getNavigationIcon().setTint(Color.rgb(237, 224, 212));
+        }
+        toolbar.setNavigationOnClickListener(v -> {
+            if( fragment.getActivity() instanceof androidx.activity.ComponentActivity ) {
+                ((androidx.activity.ComponentActivity)fragment.getActivity()).getOnBackPressedDispatcher().onBackPressed();
+            }
+            else if( fragment.getActivity() != null ) {
+                fragment.getActivity().onBackPressed();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        root.addView(toolbar, 0, lp);
     }
 
     static void handleEdgeToEdge(View view) {

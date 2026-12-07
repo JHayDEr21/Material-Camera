@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.preference.PreferenceManager
+import android.view.MotionEvent
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,10 +121,7 @@ class CameraUiBridge(
         val maxZoomRatio = if (supportsZoom) preview.getMaxZoomRatio() else 1.0f
 
         val gridMode = prefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none") ?: "preference_grid_none"
-        val isGridEnabled = gridMode != "preference_grid_none"
-        val isHorizonEnabled = prefs.getBoolean(PreferenceKeys.ShowAngleLinePreferenceKey, false)
-        val histogramPref = prefs.getString(PreferenceKeys.HistogramPreferenceKey, "preference_histogram_off")
-        val isHistogramEnabled = histogramPref != null && histogramPref != "preference_histogram_off"
+        val histogramPref = prefs.getString(PreferenceKeys.HistogramPreferenceKey, "preference_histogram_off") ?: "preference_histogram_off"
         val timerSec = (appInterface.getTimerPref() / 1000L).coerceAtLeast(0L)
         val aspectRatio = detectCurrentAspectRatio(preview.getCurrentPictureSize())
 
@@ -134,6 +132,14 @@ class CameraUiBridge(
             ?: emptyList()
         val videoQualityKey = PreferenceKeys.getVideoQualityPreferenceKey(cameraId, cameraIdPhys, false)
         val videoFpsKey = PreferenceKeys.getVideoFPSPreferenceKey(cameraId, cameraIdPhys)
+        val saveFolderRaw = if (appInterface.getStorageUtils().isUsingSAF()) {
+            appInterface.getStorageUtils().getSaveLocationSAF()
+        } else {
+            appInterface.getStorageUtils().getSaveLocation()
+        }
+        val saveFolderDisplay = activity.getSaveLocationHandler()
+            ?.getHumanReadableSaveFolder(saveFolderRaw)
+            ?.takeIf { it.isNotBlank() } ?: saveFolderRaw
 
         _uiState.update { state ->
             state.copy(
@@ -190,9 +196,9 @@ class CameraUiBridge(
                 wbTemperature = currentWb.coerceIn(minWb, maxWb),
                 minWbTemp = minWb,
                 maxWbTemp = maxWb,
-                isGridEnabled = isGridEnabled,
-                isHorizonLevelEnabled = isHorizonEnabled,
-                isHistogramEnabled = isHistogramEnabled,
+                isGridEnabled = gridMode != "preference_grid_none",
+                isHorizonLevelEnabled = prefs.getBoolean(PreferenceKeys.ShowAngleLinePreferenceKey, false),
+                isHistogramEnabled = histogramPref != "preference_histogram_off",
                 supportsHistogram = activity.supportsPreviewBitmaps(),
                 isFocusPeakingEnabled = appInterface.getFocusPeakingPref(),
                 supportsFocusPeaking = activity.supportsPreviewBitmaps(),
@@ -203,20 +209,40 @@ class CameraUiBridge(
                     PreferenceKeys.CameraAPIPreferenceKey,
                     PreferenceKeys.CameraAPIPreferenceDefault,
                 ) == "preference_camera_api_camera2",
+                faceDetectionEnabled = prefs.getBoolean(PreferenceKeys.FaceDetectionPreferenceKey, false),
                 shutterSoundEnabled = prefs.getBoolean(PreferenceKeys.ShutterSoundPreferenceKey, true),
+                volumeKeysMode = prefs.getString(PreferenceKeys.VolumeKeysPreferenceKey, "volume_take_photo") ?: "volume_take_photo",
+                repeatMode = prefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1",
                 jpegQuality = prefs.getString(PreferenceKeys.QualityPreferenceKey, "90")?.toIntOrNull() ?: 90,
+                photoModeValue = prefs.getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std") ?: "preference_photo_mode_std",
+                stampEnabled = prefs.getString(PreferenceKeys.StampPreferenceKey, "preference_stamp_no") == "preference_stamp_yes",
                 gridModeValue = gridMode,
+                histogramModeValue = histogramPref,
+                focusPeakingColorValue = prefs.getString(PreferenceKeys.FocusPeakingColorPreferenceKey, "#14e715") ?: "#14e715",
+                zebraStripesValue = prefs.getString(PreferenceKeys.ZebraStripesPreferenceKey, "0") ?: "0",
+                showBatteryEnabled = prefs.getBoolean(PreferenceKeys.ShowBatteryPreferenceKey, true),
+                showFreeMemoryEnabled = prefs.getBoolean(PreferenceKeys.ShowFreeMemoryPreferenceKey, true),
+                showAngleEnabled = prefs.getBoolean(PreferenceKeys.ShowAnglePreferenceKey, false),
                 videoQualityValue = prefs.getString(videoQualityKey, "") ?: "",
                 videoQualityOptions = videoQualities,
                 videoFpsValue = prefs.getString(videoFpsKey, "default") ?: "default",
+                videoBitrateValue = prefs.getString(PreferenceKeys.VideoBitratePreferenceKey, "default") ?: "default",
+                videoFormatValue = prefs.getString(PreferenceKeys.VideoFormatPreferenceKey, "preference_video_output_format_default") ?: "preference_video_output_format_default",
                 recordAudioEnabled = prefs.getBoolean(PreferenceKeys.RecordAudioPreferenceKey, true),
+                recordAudioSourceValue = prefs.getString(PreferenceKeys.RecordAudioSourcePreferenceKey, "audio_src_camcorder") ?: "audio_src_camcorder",
+                videoFlashEnabled = prefs.getBoolean(PreferenceKeys.VideoFlashPreferenceKey, false),
+                geotaggingEnabled = prefs.getBoolean(PreferenceKeys.LocationPreferenceKey, false),
+                savePhotoPrefix = prefs.getString(PreferenceKeys.SavePhotoPrefixPreferenceKey, "IMG_") ?: "IMG_",
+                saveFolderDisplay = saveFolderDisplay,
             )
         }
     }
 
     private fun syncSystemPreferencesOnly() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val appInterface = activity.getApplicationInterface()
         val gridMode = prefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none") ?: "preference_grid_none"
+        val histogramPref = prefs.getString(PreferenceKeys.HistogramPreferenceKey, "preference_histogram_off") ?: "preference_histogram_off"
         val rawPref = prefs.getString(PreferenceKeys.RawPreferenceKey, "preference_raw_no")
         val rawMode = RawCaptureMode.entries.firstOrNull { it.prefValue == rawPref } ?: RawCaptureMode.OFF
         val demoQualities = listOf(
@@ -224,6 +250,13 @@ class CameraUiBridge(
             "6" to "1080p Full HD",
             "5" to "720p HD",
         )
+        val saveFolderRaw = appInterface?.getStorageUtils()?.let { su ->
+            if (su.isUsingSAF()) su.getSaveLocationSAF() else su.getSaveLocation()
+        } ?: "OpenCamera"
+        val saveFolderDisplay = activity.getSaveLocationHandler()
+            ?.getHumanReadableSaveFolder(saveFolderRaw)
+            ?.takeIf { it.isNotBlank() } ?: saveFolderRaw
+
         _uiState.update { state ->
             state.copy(
                 supportsCamera2 = activity.supportsCamera2(),
@@ -231,16 +264,39 @@ class CameraUiBridge(
                     PreferenceKeys.CameraAPIPreferenceKey,
                     PreferenceKeys.CameraAPIPreferenceDefault,
                 ) == "preference_camera_api_camera2",
+                faceDetectionEnabled = prefs.getBoolean(PreferenceKeys.FaceDetectionPreferenceKey, false),
                 shutterSoundEnabled = prefs.getBoolean(PreferenceKeys.ShutterSoundPreferenceKey, true),
+                volumeKeysMode = prefs.getString(PreferenceKeys.VolumeKeysPreferenceKey, "volume_take_photo") ?: "volume_take_photo",
+                repeatMode = prefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1",
                 jpegQuality = prefs.getString(PreferenceKeys.QualityPreferenceKey, "90")?.toIntOrNull() ?: 90,
                 rawMode = rawMode,
+                photoModeValue = prefs.getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std") ?: "preference_photo_mode_std",
+                isHdrEnabled = prefs.getString(PreferenceKeys.PhotoModePreferenceKey, "preference_photo_mode_std") == "preference_photo_mode_hdr",
+                stampEnabled = prefs.getString(PreferenceKeys.StampPreferenceKey, "preference_stamp_no") == "preference_stamp_yes",
                 gridModeValue = gridMode,
                 isGridEnabled = gridMode != "preference_grid_none",
+                isHorizonLevelEnabled = prefs.getBoolean(PreferenceKeys.ShowAngleLinePreferenceKey, false),
+                histogramModeValue = histogramPref,
+                isHistogramEnabled = histogramPref != "preference_histogram_off",
+                isFocusPeakingEnabled = prefs.getString(PreferenceKeys.FocusPeakingPreferenceKey, "preference_focus_peaking_off") != "preference_focus_peaking_off",
+                focusPeakingColorValue = prefs.getString(PreferenceKeys.FocusPeakingColorPreferenceKey, "#14e715") ?: "#14e715",
+                zebraStripesValue = prefs.getString(PreferenceKeys.ZebraStripesPreferenceKey, "0") ?: "0",
+                showBatteryEnabled = prefs.getBoolean(PreferenceKeys.ShowBatteryPreferenceKey, true),
+                showFreeMemoryEnabled = prefs.getBoolean(PreferenceKeys.ShowFreeMemoryPreferenceKey, true),
+                showAngleEnabled = prefs.getBoolean(PreferenceKeys.ShowAnglePreferenceKey, false),
                 isAutoLevelEnabled = prefs.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false),
                 videoQualityValue = prefs.getString(PreferenceKeys.getVideoQualityPreferenceKey(0, null, false), "6") ?: "6",
                 videoQualityOptions = demoQualities,
                 videoFpsValue = prefs.getString(PreferenceKeys.getVideoFPSPreferenceKey(0, null), "default") ?: "default",
+                videoBitrateValue = prefs.getString(PreferenceKeys.VideoBitratePreferenceKey, "default") ?: "default",
+                videoFormatValue = prefs.getString(PreferenceKeys.VideoFormatPreferenceKey, "preference_video_output_format_default") ?: "preference_video_output_format_default",
                 recordAudioEnabled = prefs.getBoolean(PreferenceKeys.RecordAudioPreferenceKey, true),
+                recordAudioSourceValue = prefs.getString(PreferenceKeys.RecordAudioSourcePreferenceKey, "audio_src_camcorder") ?: "audio_src_camcorder",
+                videoFlashEnabled = prefs.getBoolean(PreferenceKeys.VideoFlashPreferenceKey, false),
+                geotaggingEnabled = prefs.getBoolean(PreferenceKeys.LocationPreferenceKey, false),
+                savePhotoPrefix = prefs.getString(PreferenceKeys.SavePhotoPrefixPreferenceKey, "IMG_") ?: "IMG_",
+                saveFolderDisplay = saveFolderDisplay,
+                timerPrefSeconds = (prefs.getString(PreferenceKeys.TimerPreferenceKey, "0")?.toLongOrNull() ?: 0L),
             )
         }
     }
@@ -258,10 +314,10 @@ class CameraUiBridge(
                 supportsHdr = true,
                 supportsZoom = true,
                 zoomIndex = 10,
-                maxZoomIndex = 85,
+                maxZoomIndex = 100,
                 zoomRatio = state.demoZoom,
                 minZoomRatio = 0.6f,
-                maxZoomRatio = 5.0f,
+                maxZoomRatio = 10.0f,
                 liveIso = if (state.isManualIso) state.manualIso else 200,
                 liveExposureTimeNs = if (state.isManualIso) state.manualExposureTimeNs else 16_666_667L,
                 supportsIsoRange = true,
@@ -471,11 +527,39 @@ class CameraUiBridge(
     }
 
     fun onSwitchCamera() {
+        _uiState.update {
+            it.copy(
+                cameraSwitchPulse = it.cameraSwitchPulse + 1,
+                isFrontCamera = if (it.isDemoMode) !it.isFrontCamera else it.isFrontCamera,
+            )
+        }
+        if (!_uiState.value.isDemoMode) {
+            activity.clickedSwitchCamera(null)
+        }
+    }
+
+    fun onViewfinderTap(xPx: Float, yPx: Float) {
+        if (_uiState.value.isDemoMode) return
+        val preview = activity.getPreview() ?: return
+        val now = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, xPx, yPx, 0)
+        val up = MotionEvent.obtain(now, now + 20L, MotionEvent.ACTION_UP, xPx, yPx, 0)
+        preview.touchEvent(down)
+        preview.touchEvent(up)
+        down.recycle()
+        up.recycle()
+    }
+
+    fun onPinchZoomFactor(scaleMultiplier: Float) {
         if (_uiState.value.isDemoMode) {
-            _uiState.update { it.copy(isFrontCamera = !it.isFrontCamera) }
+            onDemoPinchZoom(_uiState.value.demoZoom * scaleMultiplier)
             return
         }
-        activity.clickedSwitchCamera(null)
+        val preview = activity.getPreview() ?: return
+        if (!preview.supportsZoom() || preview.getCameraController() == null) return
+        val targetRatio = (_uiState.value.zoomRatio * scaleMultiplier)
+            .coerceIn(preview.getMinZoomRatio(), preview.getMaxZoomRatio())
+        onZoomRatioStep(targetRatio)
     }
 
     fun onOpenGallery() {
@@ -506,6 +590,20 @@ class CameraUiBridge(
         }
     }
 
+    fun onOpenLegacyAdvancedSettings() {
+        _uiState.update {
+            it.copy(
+                isQuickSettingsOpen = false,
+                isFullSettingsOpen = false,
+            )
+        }
+        activity.openLegacyAdvancedSettings()
+    }
+
+    fun onOpenSaveFolderChooser() {
+        activity.openSaveFolderChooser()
+    }
+
     fun onCycleFlash() {
         if (_uiState.value.isDemoMode) {
             val next = when (_uiState.value.currentFlashValue) {
@@ -519,17 +617,6 @@ class CameraUiBridge(
         }
         activity.clickedCycleFlash(null)
         syncFromCamera()
-    }
-
-    fun onCycleTimer() {
-        val current = _uiState.value.timerPrefSeconds
-        val next = when (current) {
-            0L -> 3L
-            3L -> 5L
-            5L -> 10L
-            else -> 0L
-        }
-        onSelectTimerSeconds(next)
     }
 
     fun onCycleRaw() {
@@ -549,15 +636,18 @@ class CameraUiBridge(
     fun onToggleHdr() {
         if (!_uiState.value.supportsHdr) return
         if (_uiState.value.isDemoMode) {
-            _uiState.update { it.copy(isHdrEnabled = !it.isHdrEnabled) }
+            _uiState.update {
+                val next = !it.isHdrEnabled
+                it.copy(
+                    isHdrEnabled = next,
+                    photoModeValue = if (next) "preference_photo_mode_hdr" else "preference_photo_mode_std",
+                )
+            }
             return
         }
         val enable = !_uiState.value.isHdrEnabled
-        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val value = if (enable) "preference_photo_mode_hdr" else "preference_photo_mode_std"
-        prefs.edit().putString(PreferenceKeys.PhotoModePreferenceKey, value).apply()
-        activity.updateForSettings(true, "")
-        syncFromCamera()
+        setPhotoModeValue(value)
     }
 
     fun onSelectPixelMode(mode: PixelCameraMode) {
@@ -602,6 +692,16 @@ class CameraUiBridge(
         syncFromCamera()
     }
 
+    fun onStepModeSwipe(deltaDirection: Int) {
+        if (_uiState.value.isRecording || _uiState.value.isVideoMode) return
+        val modes = PixelCameraMode.entries
+        val currentIdx = modes.indexOf(_uiState.value.selectedPixelMode)
+        val nextIdx = (currentIdx + deltaDirection).coerceIn(0, modes.lastIndex)
+        if (nextIdx != currentIdx) {
+            onSelectPixelMode(modes[nextIdx])
+        }
+    }
+
     fun onToggleVideoMode(video: Boolean) {
         if (_uiState.value.isRecording) return
         _uiState.update {
@@ -630,12 +730,31 @@ class CameraUiBridge(
         _uiState.update { it.copy(isQuickSettingsOpen = open) }
     }
 
+    fun onSetZoomRulerExpanded(expanded: Boolean) {
+        _uiState.update { it.copy(isZoomRulerExpanded = expanded) }
+    }
+
+    fun onZoomFractionChange(fraction: Float) {
+        val state = _uiState.value
+        val f = fraction.coerceIn(0f, 1f)
+        if (state.isDemoMode) {
+            val minR = 0.6f
+            val maxR = 10.0f
+            val ratio = exp(ln(minR.toDouble()) + f * ln(maxR.toDouble() / minR.toDouble())).toFloat()
+            onDemoPinchZoom(ratio)
+            return
+        }
+        val maxIdx = state.maxZoomIndex.coerceAtLeast(1)
+        val targetIdx = (f * maxIdx).roundToInt().coerceIn(0, maxIdx)
+        onZoomIndexChange(targetIdx)
+    }
+
     fun onZoomIndexChange(newIndex: Int) {
         if (_uiState.value.isDemoMode) {
             val maxIdx = _uiState.value.maxZoomIndex.coerceAtLeast(1)
             val clamped = newIndex.coerceIn(0, maxIdx)
             val frac = clamped.toFloat() / maxIdx.toFloat()
-            val ratio = (0.6f + frac * (5.0f - 0.6f)).coerceIn(0.6f, 5.0f)
+            val ratio = (0.6f + frac * (10.0f - 0.6f)).coerceIn(0.6f, 10.0f)
             _uiState.update {
                 it.copy(zoomIndex = clamped, zoomRatio = ratio, demoZoom = ratio)
             }
@@ -675,9 +794,9 @@ class CameraUiBridge(
 
     fun onDemoPinchZoom(newRatio: Float) {
         if (!_uiState.value.isDemoMode) return
-        val clamped = newRatio.coerceIn(0.6f, 5.0f)
+        val clamped = newRatio.coerceIn(0.6f, 10.0f)
         val maxIdx = _uiState.value.maxZoomIndex.coerceAtLeast(1)
-        val idx = (((clamped - 0.6f) / (5.0f - 0.6f)) * maxIdx).roundToInt().coerceIn(0, maxIdx)
+        val idx = (((clamped - 0.6f) / (10.0f - 0.6f)) * maxIdx).roundToInt().coerceIn(0, maxIdx)
         _uiState.update {
             it.copy(demoZoom = clamped, zoomRatio = clamped, zoomIndex = idx)
         }
@@ -832,6 +951,15 @@ class CameraUiBridge(
         _uiState.update { it.copy(exposureComp = clamped) }
     }
 
+    fun onExposureFractionChange(fraction: Float) {
+        val state = _uiState.value
+        if (!state.supportsExposureComp) return
+        val minEv = state.minExposureComp.toFloat()
+        val maxEv = state.maxExposureComp.coerceAtLeast(state.minExposureComp + 1).toFloat()
+        val step = (minEv + fraction.coerceIn(0f, 1f) * (maxEv - minEv)).roundToInt()
+        onExposureCompChange(step)
+    }
+
     fun onToggleManualWb(manual: Boolean) {
         if (_uiState.value.isDemoMode) {
             _uiState.update { s ->
@@ -916,8 +1044,7 @@ class CameraUiBridge(
     }
 
     fun onToggleGrid(enabled: Boolean) {
-        val value = if (enabled) "preference_grid_3x3" else "preference_grid_none"
-        setGridMode(value)
+        setGridMode(if (enabled) "preference_grid_3x3" else "preference_grid_none")
     }
 
     fun onToggleHorizonLevel(enabled: Boolean) {
@@ -928,11 +1055,7 @@ class CameraUiBridge(
     }
 
     fun onToggleHistogram(enabled: Boolean) {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
-        val value = if (enabled) "preference_histogram_rgb" else "preference_histogram_off"
-        prefs.edit().putString(PreferenceKeys.HistogramPreferenceKey, value).apply()
-        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
-        _uiState.update { it.copy(isHistogramEnabled = enabled) }
+        setHistogramMode(if (enabled) "preference_histogram_rgb" else "preference_histogram_off")
     }
 
     fun onToggleFocusPeaking(enabled: Boolean) {
@@ -950,12 +1073,18 @@ class CameraUiBridge(
         _uiState.update { it.copy(isAutoLevelEnabled = enabled) }
     }
 
-    // Setters directos para FullSettingsScreen (conectados a SharedPreferences)
+    // --- Setters completos para FullSettingsScreen ---
     fun setUseCamera2(enabled: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val value = if (enabled) "preference_camera_api_camera2" else "preference_camera_api_old"
         prefs.edit().putString(PreferenceKeys.CameraAPIPreferenceKey, value).apply()
         _uiState.update { it.copy(useCamera2Api = enabled) }
+    }
+
+    fun setFaceDetection(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.FaceDetectionPreferenceKey, enabled).apply()
+        _uiState.update { it.copy(faceDetectionEnabled = enabled) }
     }
 
     fun setShutterSound(enabled: Boolean) {
@@ -964,8 +1093,20 @@ class CameraUiBridge(
         _uiState.update { it.copy(shutterSoundEnabled = enabled) }
     }
 
+    fun setVolumeKeysMode(mode: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.VolumeKeysPreferenceKey, mode).apply()
+        _uiState.update { it.copy(volumeKeysMode = mode) }
+    }
+
+    fun setRepeatMode(mode: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.RepeatModePreferenceKey, mode).apply()
+        _uiState.update { it.copy(repeatMode = mode) }
+    }
+
     fun setJpegQuality(quality: Int) {
-        val clamped = quality.coerceIn(50, 100)
+        val clamped = quality.coerceIn(1, 100)
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         prefs.edit().putString(PreferenceKeys.QualityPreferenceKey, clamped.toString()).apply()
         _uiState.update { it.copy(jpegQuality = clamped) }
@@ -975,6 +1116,24 @@ class CameraUiBridge(
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         prefs.edit().putString(PreferenceKeys.RawPreferenceKey, mode.prefValue).apply()
         _uiState.update { it.copy(rawMode = mode) }
+    }
+
+    fun setPhotoModeValue(value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.PhotoModePreferenceKey, value).apply()
+        _uiState.update {
+            it.copy(
+                photoModeValue = value,
+                isHdrEnabled = value == "preference_photo_mode_hdr",
+            )
+        }
+    }
+
+    fun setStampEnabled(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val value = if (enabled) "preference_stamp_yes" else "preference_stamp_no"
+        prefs.edit().putString(PreferenceKeys.StampPreferenceKey, value).apply()
+        _uiState.update { it.copy(stampEnabled = enabled) }
     }
 
     fun setGridMode(gridValue: String) {
@@ -987,6 +1146,53 @@ class CameraUiBridge(
                 isGridEnabled = gridValue != "preference_grid_none",
             )
         }
+    }
+
+    fun setHistogramMode(histogramValue: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.HistogramPreferenceKey, histogramValue).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update {
+            it.copy(
+                histogramModeValue = histogramValue,
+                isHistogramEnabled = histogramValue != "preference_histogram_off",
+            )
+        }
+    }
+
+    fun setFocusPeakingColor(colorHex: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.FocusPeakingColorPreferenceKey, colorHex).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(focusPeakingColorValue = colorHex) }
+    }
+
+    fun setZebraStripes(value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.ZebraStripesPreferenceKey, value).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(zebraStripesValue = value) }
+    }
+
+    fun setShowBattery(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.ShowBatteryPreferenceKey, enabled).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(showBatteryEnabled = enabled) }
+    }
+
+    fun setShowFreeMemory(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.ShowFreeMemoryPreferenceKey, enabled).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(showFreeMemoryEnabled = enabled) }
+    }
+
+    fun setShowAngle(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.ShowAnglePreferenceKey, enabled).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(showAngleEnabled = enabled) }
     }
 
     fun setVideoQuality(qualityValue: String) {
@@ -1011,10 +1217,47 @@ class CameraUiBridge(
         _uiState.update { it.copy(videoFpsValue = fpsValue) }
     }
 
+    fun setVideoBitrate(bitrateValue: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.VideoBitratePreferenceKey, bitrateValue).apply()
+        _uiState.update { it.copy(videoBitrateValue = bitrateValue) }
+    }
+
+    fun setVideoFormat(formatValue: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.VideoFormatPreferenceKey, formatValue).apply()
+        _uiState.update { it.copy(videoFormatValue = formatValue) }
+    }
+
     fun setRecordAudio(enabled: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         prefs.edit().putBoolean(PreferenceKeys.RecordAudioPreferenceKey, enabled).apply()
         _uiState.update { it.copy(recordAudioEnabled = enabled) }
+    }
+
+    fun setRecordAudioSource(sourceValue: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.RecordAudioSourcePreferenceKey, sourceValue).apply()
+        _uiState.update { it.copy(recordAudioSourceValue = sourceValue) }
+    }
+
+    fun setVideoFlash(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.VideoFlashPreferenceKey, enabled).apply()
+        _uiState.update { it.copy(videoFlashEnabled = enabled) }
+    }
+
+    fun setGeotagging(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.LocationPreferenceKey, enabled).apply()
+        _uiState.update { it.copy(geotaggingEnabled = enabled) }
+    }
+
+    fun setSavePhotoPrefix(prefix: String) {
+        val sanitized = prefix.trim().ifEmpty { "IMG_" }
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.SavePhotoPrefixPreferenceKey, sanitized).apply()
+        _uiState.update { it.copy(savePhotoPrefix = sanitized) }
     }
 
     private fun computeDemoExposureEv(

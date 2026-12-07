@@ -38,6 +38,7 @@ public class PreferenceSubScreen extends PreferenceFragment implements SharedPre
     public void onViewCreated(View view, Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        MyPreferenceFragment.applyDarkM3Chrome(this, view, getString(R.string.action_settings));
         if( edge_to_edge_mode ) {
             MyPreferenceFragment.handleEdgeToEdge(view);
         }

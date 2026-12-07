@@ -2657,6 +2657,13 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             cameraUiBridge.onOpenFullSettings();
             return;
         }
+        openLegacyAdvancedSettings();
+    }
+
+    /** Abre la pantalla nativa completa de preferencias heredadas (MyPreferenceFragment). */
+    public void openLegacyAdvancedSettings() {
+        if( MyDebug.LOG )
+            Log.d(TAG, "openLegacyAdvancedSettings");
         closePopup(); // important to close the popup to avoid confusing with back button callbacks
         preview.cancelTimer(); // best to cancel any timer, in case we take a photo while settings window is open, or when changing settings
         preview.cancelRepeat(); // similarly cancel the auto-repeat mode!
@@ -3212,6 +3219,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
         if( preferencesListener.anyChange() ) {
             mainUI.getOnScreenIcons().updateOnScreenIcons();
+        }
+        if( cameraUiBridge != null ) {
+            cameraUiBridge.syncFromCamera();
         }
 
         if( preferencesListener.anySignificantChange() ) {
@@ -4729,6 +4739,15 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
     /** Opens Open Camera's own (non-Storage Access Framework) dialog to select a folder.
      */
+    public void openSaveFolderChooser() {
+        if( applicationInterface.getStorageUtils().isUsingSAF() ) {
+            openFolderChooserDialogSAF(false);
+        }
+        else {
+            openFolderChooserDialog();
+        }
+    }
+
     private void openFolderChooserDialog() {
         if( MyDebug.LOG )
             Log.d(TAG, "openFolderChooserDialog");

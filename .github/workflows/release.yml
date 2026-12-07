@@ -33,13 +33,13 @@ jobs:
 
       - name: Renombrar APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Camara-M3-pre-2.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Camara-M3-pre-3.apk
 
       - name: Publicar en GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pre-2
-          name: "Cámara M3 - Pre 2 (Pixel UI)"
+          tag_name: pre-3
+          name: "Cámara M3 - Pre 3 (Animaciones & Ajustes Completos)"
           prerelease: true
           generate_release_notes: true
-          files: Camara-M3-pre-2.apk
+          files: Camara-M3-pre-3.apk

@@ -39,6 +39,7 @@ data class CameraUiState(
     val demoZoom: Float = 1f,
     val demoKelvin: Int = 5500,
     val demoFlashPulse: Int = 0,
+    val cameraSwitchPulse: Int = 0,
 
     // Modos y bandejas Pixel Camera 9
     val isVideoMode: Boolean = false,
@@ -47,6 +48,7 @@ data class CameraUiState(
     val activeProParameter: ProParameter = ProParameter.EV,
     val isQuickSettingsOpen: Boolean = false,
     val isFullSettingsOpen: Boolean = false,
+    val isZoomRulerExpanded: Boolean = false,
 
     // Hardware y capacidades
     val hasMultipleCameras: Boolean = false,
@@ -121,16 +123,34 @@ data class CameraUiState(
     val isAutoLevelEnabled: Boolean = false,
     val supportsAutoLevel: Boolean = false,
 
-    // Ajustes completos (FullSettingsScreen)
+    // Ajustes completos (FullSettingsScreen - todas las categorias Open Camera)
     val supportsCamera2: Boolean = true,
     val useCamera2Api: Boolean = true,
+    val faceDetectionEnabled: Boolean = false,
     val shutterSoundEnabled: Boolean = true,
+    val volumeKeysMode: String = "volume_take_photo",
+    val repeatMode: String = "1",
     val jpegQuality: Int = 90,
+    val photoModeValue: String = "preference_photo_mode_std",
+    val stampEnabled: Boolean = false,
     val gridModeValue: String = "preference_grid_none",
+    val histogramModeValue: String = "preference_histogram_off",
+    val focusPeakingColorValue: String = "#14e715",
+    val zebraStripesValue: String = "0",
+    val showBatteryEnabled: Boolean = true,
+    val showFreeMemoryEnabled: Boolean = true,
+    val showAngleEnabled: Boolean = false,
     val videoQualityValue: String = "",
     val videoQualityOptions: List<Pair<String, String>> = emptyList(),
     val videoFpsValue: String = "default",
+    val videoBitrateValue: String = "default",
+    val videoFormatValue: String = "preference_video_output_format_default",
     val recordAudioEnabled: Boolean = true,
+    val recordAudioSourceValue: String = "audio_src_camcorder",
+    val videoFlashEnabled: Boolean = false,
+    val geotaggingEnabled: Boolean = false,
+    val savePhotoPrefix: String = "IMG_",
+    val saveFolderDisplay: String = "OpenCamera",
 
     // Miniatura de galeria
     val galleryThumbnail: ImageBitmap? = null,
