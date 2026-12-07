@@ -1,4 +1,4 @@
-package net.sourceforge.opencamera.ui.m3
+package net.sourceforge.opencamera.ui.camera
 
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy

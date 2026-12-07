@@ -1829,6 +1829,55 @@ public class DrawPreview {
         }
     }
 
+    /** Dibuja el histograma en vivo cuando el HUD heredado esta silenciado para Compose M3. */
+    private void drawHistogramOverlay(Canvas canvas) {
+        Preview preview = main_activity.getPreview();
+        if( !preview.isPreviewBitmapEnabled() )
+            return;
+        int [] histogram = preview.getHistogram();
+        if( histogram == null )
+            return;
+
+        final int histogram_width = (int) (histogram_width_dp * scale_dp + 0.5f);
+        final int histogram_height = (int) (histogram_height_dp * scale_dp + 0.5f);
+        final int left = (int) (16 * scale_dp + 0.5f);
+        final int top = (int) (124 * scale_dp + 0.5f);
+        icon_dest.set(left, top, left + histogram_width, top + histogram_height);
+
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.argb(96, 0, 0, 0));
+        canvas.drawRect(icon_dest, p);
+
+        int max = 0;
+        for(int value : histogram) {
+            max = Math.max(max, value);
+        }
+        if( max <= 0 )
+            return;
+
+        if( histogram.length == 256*3 ) {
+            int c = 0;
+            for(int i=0;i<256;i++)
+                temp_histogram_channel[i] = histogram[c++];
+            p.setColor(Color.argb(151, 255, 0, 0));
+            drawHistogramChannel(canvas, temp_histogram_channel, max);
+
+            for(int i=0;i<256;i++)
+                temp_histogram_channel[i] = histogram[c++];
+            p.setColor(Color.argb(110, 0, 255, 0));
+            drawHistogramChannel(canvas, temp_histogram_channel, max);
+
+            for(int i=0;i<256;i++)
+                temp_histogram_channel[i] = histogram[c++];
+            p.setColor(Color.argb(94, 0, 0, 255));
+            drawHistogramChannel(canvas, temp_histogram_channel, max);
+        }
+        else {
+            p.setColor(Color.argb(192, 255, 255, 255));
+            drawHistogramChannel(canvas, histogram, max);
+        }
+    }
+
     /** Draws histogram for a single color channel.
      * @param canvas Canvas to draw onto.
      * @param histogram_channel The histogram for this color.
@@ -3123,6 +3172,9 @@ public class DrawPreview {
         if( !suppress_legacy_hud ) {
             doThumbnailAnimation(canvas, time_ms);
             drawUI(canvas, device_ui_rotation, time_ms);
+        }
+        else if( want_histogram && camera_controller != null && !show_last_image ) {
+            drawHistogramOverlay(canvas);
         }
         main_activity.onPreviewFrameTelemetry();
 

@@ -1,4 +1,4 @@
-package net.sourceforge.opencamera.ui.m3
+package net.sourceforge.opencamera.ui.camera
 
 import android.graphics.Bitmap
 import android.os.SystemClock
@@ -9,11 +9,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import net.sourceforge.opencamera.MainActivity
+import net.sourceforge.opencamera.MyApplicationInterface
 import net.sourceforge.opencamera.PreferenceKeys
 import net.sourceforge.opencamera.cameracontroller.CameraController
 import net.sourceforge.opencamera.preview.ApplicationInterface
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -52,6 +56,9 @@ class CameraUiBridge(
                 RawCaptureMode.JPEG_AND_DNG
             else -> RawCaptureMode.OFF
         }
+
+        val isHdrEnabled = appInterface.getPhotoMode() == MyApplicationInterface.PhotoMode.HDR
+        val supportsHdr = activity.supportsHDR()
 
         val isoPref = appInterface.getISOPref() ?: CameraController.ISO_DEFAULT
         val isManualIso = preview.supportsISORange() && isoPref != CameraController.ISO_DEFAULT
@@ -92,7 +99,11 @@ class CameraUiBridge(
 
         val gridPref = prefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none")
         val isGridEnabled = gridPref != null && gridPref != "preference_grid_none"
+        val isHorizonEnabled = prefs.getBoolean(PreferenceKeys.ShowAngleLinePreferenceKey, false)
+        val histogramPref = prefs.getString(PreferenceKeys.HistogramPreferenceKey, "preference_histogram_off")
+        val isHistogramEnabled = histogramPref != null && histogramPref != "preference_histogram_off"
         val timerSec = (appInterface.getTimerPref() / 1000L).coerceAtLeast(0L)
+        val aspectRatio = detectCurrentAspectRatio(preview.getCurrentPictureSize())
 
         _uiState.update { state ->
             state.copy(
@@ -105,6 +116,9 @@ class CameraUiBridge(
                 supportedFlashValues = preview.getSupportedFlashValues() ?: emptyList(),
                 supportsRaw = preview.supportsRaw(),
                 rawMode = rawMode,
+                supportsHdr = supportsHdr,
+                isHdrEnabled = isHdrEnabled,
+                selectedAspectRatio = aspectRatio,
                 isRecording = preview.isVideoRecording(),
                 isRecordingPaused = preview.isVideoRecordingPaused(),
                 recordingDurationMs = if (preview.isVideoRecording()) preview.getVideoTime(false) else 0L,
@@ -145,6 +159,9 @@ class CameraUiBridge(
                 minWbTemp = minWb,
                 maxWbTemp = maxWb,
                 isGridEnabled = isGridEnabled,
+                isHorizonLevelEnabled = isHorizonEnabled,
+                isHistogramEnabled = isHistogramEnabled,
+                supportsHistogram = activity.supportsPreviewBitmaps(),
                 isFocusPeakingEnabled = appInterface.getFocusPeakingPref(),
                 supportsFocusPeaking = activity.supportsPreviewBitmaps(),
                 isAutoLevelEnabled = appInterface.getAutoStabilisePref(),
@@ -250,15 +267,36 @@ class CameraUiBridge(
         syncFromCamera()
     }
 
+    fun onCycleTimer() {
+        val current = _uiState.value.timerPrefSeconds
+        val next = when (current) {
+            0L -> 3L
+            3L -> 5L
+            5L -> 10L
+            else -> 0L
+        }
+        onSelectTimerSeconds(next)
+    }
+
     fun onCycleRaw() {
         activity.clickedCycleRaw(null)
         syncFromCamera()
     }
 
+    fun onToggleHdr() {
+        if (!_uiState.value.supportsHdr) return
+        val enable = !_uiState.value.isHdrEnabled
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val value = if (enable) "preference_photo_mode_hdr" else "preference_photo_mode_std"
+        prefs.edit().putString(PreferenceKeys.PhotoModePreferenceKey, value).apply()
+        activity.updateForSettings(true, "")
+        syncFromCamera()
+    }
+
     fun onSelectMode(mode: CameraMode) {
-        val preview = activity.preview ?: return
-        val currentlyVideo = preview.isVideo
-        if (preview.isVideoRecording) return
+        val preview = activity.getPreview() ?: return
+        val currentlyVideo = preview.isVideo()
+        if (preview.isVideoRecording()) return
 
         when (mode) {
             CameraMode.VIDEO -> {
@@ -291,10 +329,14 @@ class CameraUiBridge(
         _uiState.update { it.copy(isQuickSettingsOpen = open) }
     }
 
+    fun onToggleZoomExpanded() {
+        _uiState.update { it.copy(isZoomExpanded = !it.isZoomExpanded) }
+    }
+
     fun onZoomIndexChange(newIndex: Int) {
-        val preview = activity.preview ?: return
-        if (!preview.supportsZoom() || preview.cameraController == null) return
-        val clamped = newIndex.coerceIn(0, preview.maxZoom.coerceAtLeast(0))
+        val preview = activity.getPreview() ?: return
+        if (!preview.supportsZoom() || preview.getCameraController() == null) return
+        val clamped = newIndex.coerceIn(0, preview.getMaxZoom().coerceAtLeast(0))
         preview.zoomTo(clamped, false, false)
         _uiState.update {
             it.copy(
@@ -304,11 +346,27 @@ class CameraUiBridge(
         }
     }
 
+    fun onZoomRatioStep(targetRatio: Float) {
+        val preview = activity.getPreview() ?: return
+        if (!preview.supportsZoom() || preview.getCameraController() == null) return
+        val maxIdx = preview.getMaxZoom().coerceAtLeast(0)
+        var bestIdx = 0
+        var bestDiff = Float.MAX_VALUE
+        for (i in 0..maxIdx) {
+            val diff = abs(preview.getZoomRatio(i) - targetRatio)
+            if (diff < bestDiff) {
+                bestDiff = diff
+                bestIdx = i
+            }
+        }
+        onZoomIndexChange(bestIdx)
+    }
+
     fun onToggleManualIso(manual: Boolean) {
-        val preview = activity.preview ?: return
+        val preview = activity.getPreview() ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val editor = prefs.edit()
-        val controller = preview.cameraController
+        val controller = preview.getCameraController()
         if (!manual) {
             editor.putString(PreferenceKeys.ISOPreferenceKey, CameraController.ISO_DEFAULT)
             editor.putLong(PreferenceKeys.ExposureTimePreferenceKey, CameraController.EXPOSURE_TIME_DEFAULT)
@@ -319,7 +377,7 @@ class CameraUiBridge(
                 controller.captureResultIso()
             } else {
                 800
-            }.coerceIn(preview.minimumISO, preview.maximumISO.coerceAtLeast(preview.minimumISO))
+            }.coerceIn(preview.getMinimumISO(), preview.getMaximumISO().coerceAtLeast(preview.getMinimumISO()))
             editor.putString(PreferenceKeys.ISOPreferenceKey, targetIso.toString())
             if (controller != null && controller.captureResultHasExposureTime()) {
                 editor.putLong(PreferenceKeys.ExposureTimePreferenceKey, controller.captureResultExposureTime())
@@ -340,7 +398,7 @@ class CameraUiBridge(
         val max = state.maxIso.toDouble().coerceAtLeast(min + 1.0)
         val iso = exp(ln(min) + fraction.coerceIn(0f, 1f) * ln(max / min)).roundToInt()
             .coerceIn(state.minIso, state.maxIso)
-        activity.preview?.setISO(iso)
+        activity.getPreview()?.setISO(iso)
         _uiState.update { it.copy(isManualIso = true, manualIso = iso) }
     }
 
@@ -354,15 +412,15 @@ class CameraUiBridge(
         val max = state.maxExposureTimeNs.toDouble().coerceAtLeast(min + 1.0)
         val expNs = exp(ln(min) + fraction.coerceIn(0f, 1f) * ln(max / min)).toLong()
             .coerceIn(state.minExposureTimeNs, state.maxExposureTimeNs)
-        activity.preview?.setExposureTime(expNs)
+        activity.getPreview()?.setExposureTime(expNs)
         _uiState.update { it.copy(isManualIso = true, manualExposureTimeNs = expNs) }
     }
 
     fun onToggleManualFocus(manual: Boolean) {
-        val preview = activity.preview ?: return
+        val preview = activity.getPreview() ?: return
         val targetMode = if (manual) {
             "focus_mode_manual2"
-        } else if (preview.isVideo) {
+        } else if (preview.isVideo()) {
             "focus_mode_continuous_video"
         } else {
             "focus_mode_continuous_picture"
@@ -373,7 +431,7 @@ class CameraUiBridge(
 
     fun onFocusDistanceFractionChange(fraction: Float) {
         val state = _uiState.value
-        val preview = activity.preview ?: return
+        val preview = activity.getPreview() ?: return
         if (!state.supportsManualFocus) return
         if (!state.isManualFocus) {
             preview.updateFocus("focus_mode_manual2", true, false)
@@ -388,13 +446,13 @@ class CameraUiBridge(
         val state = _uiState.value
         if (!state.supportsExposureComp) return
         val clamped = newValue.coerceIn(state.minExposureComp, state.maxExposureComp)
-        activity.preview?.setExposure(clamped)
+        activity.getPreview()?.setExposure(clamped)
         _uiState.update { it.copy(exposureComp = clamped) }
     }
 
     fun onToggleManualWb(manual: Boolean) {
-        val preview = activity.preview ?: return
-        val controller = preview.cameraController ?: return
+        val preview = activity.getPreview() ?: return
+        val controller = preview.getCameraController() ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val mode = if (manual) "manual" else CameraController.WHITE_BALANCE_DEFAULT
         prefs.edit().putString(PreferenceKeys.WhiteBalancePreferenceKey, mode).apply()
@@ -418,7 +476,7 @@ class CameraUiBridge(
             onToggleManualWb(true)
         }
         val clamped = tempKelvin.coerceIn(state.minWbTemp, state.maxWbTemp)
-        activity.preview?.setWhiteBalanceTemperature(clamped)
+        activity.getPreview()?.setWhiteBalanceTemperature(clamped)
         _uiState.update { it.copy(isManualWb = true, wbTemperature = clamped) }
     }
 
@@ -428,27 +486,85 @@ class CameraUiBridge(
         _uiState.update { it.copy(timerPrefSeconds = seconds) }
     }
 
+    fun onSelectAspectRatio(option: AspectRatioOption) {
+        val preview = activity.getPreview() ?: return
+        val appInterface = activity.getApplicationInterface() ?: return
+        val sizes = preview.getSupportedPictureSizes(true) ?: return
+        if (sizes.isEmpty()) return
+
+        val dm = activity.resources.displayMetrics
+        val fullRatio = max(dm.widthPixels, dm.heightPixels).toFloat() /
+            min(dm.widthPixels, dm.heightPixels).coerceAtLeast(1).toFloat()
+
+        val targetRatio = when (option) {
+            AspectRatioOption.RATIO_4_3 -> 4f / 3f
+            AspectRatioOption.RATIO_16_9 -> 16f / 9f
+            AspectRatioOption.RATIO_FULL -> fullRatio
+        }
+
+        // Elegir la resolucion de mayor megapixeles dentro de la tolerancia de relacion de aspecto
+        val matching = sizes.filter { size ->
+            val r = max(size.width, size.height).toFloat() / min(size.width, size.height).coerceAtLeast(1).toFloat()
+            abs(r - targetRatio) <= 0.08f
+        }
+        val chosen = (matching.maxByOrNull { it.width.toLong() * it.height.toLong() }
+            ?: sizes.minByOrNull { size ->
+                val r = max(size.width, size.height).toFloat() / min(size.width, size.height).coerceAtLeast(1).toFloat()
+                abs(r - targetRatio)
+            }) ?: return
+
+        appInterface.setCameraResolutionPref(chosen.width, chosen.height)
+        activity.updateForSettings(true, "")
+        _uiState.update { it.copy(selectedAspectRatio = option) }
+        syncFromCamera()
+    }
+
     fun onToggleGrid(enabled: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val value = if (enabled) "preference_grid_3x3" else "preference_grid_none"
         prefs.edit().putString(PreferenceKeys.ShowGridPreferenceKey, value).apply()
-        activity.applicationInterface?.drawPreview?.updateSettings()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
         _uiState.update { it.copy(isGridEnabled = enabled) }
+    }
+
+    fun onToggleHorizonLevel(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.ShowAngleLinePreferenceKey, enabled).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(isHorizonLevelEnabled = enabled) }
+    }
+
+    fun onToggleHistogram(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val value = if (enabled) "preference_histogram_rgb" else "preference_histogram_off"
+        prefs.edit().putString(PreferenceKeys.HistogramPreferenceKey, value).apply()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
+        _uiState.update { it.copy(isHistogramEnabled = enabled) }
     }
 
     fun onToggleFocusPeaking(enabled: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val value = if (enabled) "preference_focus_peaking_on" else "preference_focus_peaking_off"
         prefs.edit().putString(PreferenceKeys.FocusPeakingPreferenceKey, value).apply()
-        activity.applicationInterface?.drawPreview?.updateSettings()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
         _uiState.update { it.copy(isFocusPeakingEnabled = enabled) }
     }
 
     fun onToggleAutoLevel(enabled: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         prefs.edit().putBoolean(PreferenceKeys.AutoStabilisePreferenceKey, enabled).apply()
-        activity.applicationInterface?.drawPreview?.updateSettings()
+        activity.getApplicationInterface()?.getDrawPreview()?.updateSettings()
         _uiState.update { it.copy(isAutoLevelEnabled = enabled) }
+    }
+
+    private fun detectCurrentAspectRatio(size: CameraController.Size?): AspectRatioOption {
+        if (size == null || size.width <= 0 || size.height <= 0) return AspectRatioOption.RATIO_4_3
+        val ratio = max(size.width, size.height).toFloat() / min(size.width, size.height).toFloat()
+        return when {
+            abs(ratio - (4f / 3f)) <= 0.08f -> AspectRatioOption.RATIO_4_3
+            abs(ratio - (16f / 9f)) <= 0.08f -> AspectRatioOption.RATIO_16_9
+            else -> AspectRatioOption.RATIO_FULL
+        }
     }
 
     private fun computeRemainingTimerSec(isOnTimer: Boolean, timerEndTimeMs: Long): Long {

@@ -1,12 +1,12 @@
-package net.sourceforge.opencamera.ui.m3
+package net.sourceforge.opencamera.ui.camera
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 
 enum class CameraMode(val label: String) {
-    PHOTO("Foto"),
-    PRO("Pro"),
-    VIDEO("Video"),
+    PHOTO("FOTO"),
+    PRO("PRO"),
+    VIDEO("VIDEO"),
 }
 
 enum class ProParameter(val shortLabel: String) {
@@ -23,15 +23,21 @@ enum class RawCaptureMode(val label: String) {
     DNG_ONLY("RAW"),
 }
 
+enum class AspectRatioOption(val label: String) {
+    RATIO_4_3("4:3"),
+    RATIO_16_9("16:9"),
+    RATIO_FULL("Full"),
+}
+
 @Immutable
 data class CameraUiState(
     val cameraReady: Boolean = false,
     val selectedMode: CameraMode = CameraMode.PHOTO,
     val activeProParameter: ProParameter = ProParameter.ISO,
     val isQuickSettingsOpen: Boolean = false,
-    val isHudVisible: Boolean = true,
+    val isZoomExpanded: Boolean = false,
 
-    // Hardware & mode capabilities
+    // Hardware y capacidades
     val hasMultipleCameras: Boolean = false,
     val isFrontCamera: Boolean = false,
     val supportsFlash: Boolean = false,
@@ -39,15 +45,17 @@ data class CameraUiState(
     val supportedFlashValues: List<String> = emptyList(),
     val supportsRaw: Boolean = false,
     val rawMode: RawCaptureMode = RawCaptureMode.OFF,
+    val supportsHdr: Boolean = false,
+    val isHdrEnabled: Boolean = false,
+    val selectedAspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
 
-    // Capture / video / timer state
+    // Captura / video / temporizador
     val isRecording: Boolean = false,
     val isRecordingPaused: Boolean = false,
     val recordingDurationMs: Long = 0L,
     val isTimerActive: Boolean = false,
     val timerRemainingSeconds: Long = 0L,
     val timerPrefSeconds: Long = 0L,
-    val isCapturing: Boolean = false,
     val isQueueFull: Boolean = false,
     val isSavingImage: Boolean = false,
 
@@ -59,11 +67,11 @@ data class CameraUiState(
     val minZoomRatio: Float = 1.0f,
     val maxZoomRatio: Float = 1.0f,
 
-    // Live telemetry
+    // Telemetria en vivo
     val liveIso: Int? = null,
     val liveExposureTimeNs: Long? = null,
 
-    // Pro manual controls
+    // Controles manuales Pro
     val supportsIsoRange: Boolean = false,
     val isManualIso: Boolean = false,
     val manualIso: Int = 100,
@@ -92,13 +100,16 @@ data class CameraUiState(
     val minWbTemp: Int = 2000,
     val maxWbTemp: Int = 10000,
 
-    // Quick settings toggles
+    // Ajustes rapidos en hoja modal
     val isGridEnabled: Boolean = false,
+    val isHorizonLevelEnabled: Boolean = false,
+    val isHistogramEnabled: Boolean = false,
+    val supportsHistogram: Boolean = false,
     val isFocusPeakingEnabled: Boolean = false,
     val supportsFocusPeaking: Boolean = false,
     val isAutoLevelEnabled: Boolean = false,
     val supportsAutoLevel: Boolean = false,
 
-    // Gallery preview
+    // Miniatura de galeria
     val galleryThumbnail: ImageBitmap? = null,
 )

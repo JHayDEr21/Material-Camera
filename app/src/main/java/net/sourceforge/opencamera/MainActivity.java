@@ -11,8 +11,8 @@ import net.sourceforge.opencamera.ui.FolderChooserDialog;
 import net.sourceforge.opencamera.ui.HorizontalWheelView;
 import net.sourceforge.opencamera.ui.MainUI;
 import net.sourceforge.opencamera.ui.ManualSeekbars;
-import net.sourceforge.opencamera.ui.m3.CameraComposeHost;
-import net.sourceforge.opencamera.ui.m3.CameraUiBridge;
+import net.sourceforge.opencamera.ui.camera.CameraComposeHost;
+import net.sourceforge.opencamera.ui.camera.CameraUiBridge;
 
 import java.io.File;
 import java.io.IOException;
